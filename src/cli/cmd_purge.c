@@ -1,8 +1,7 @@
 #include "cli.h"
-#include "common/timeutil.h"
 #include "discord/discord.h"
-#include "filters.h"
 #include "scope.h"
+#include "search.h"
 #include <cargs.h>
 #include <sodium.h>
 #include <stdbool.h>
@@ -59,67 +58,21 @@ static struct cag_option options[] = {
      .access_letters = NULL,
      .access_name = "limit",
      .value_name = "N",
-     .description = "Process at most N matching messages"},
+     .description = "Max messages to fetch, paginating automatically (default "
+                    "25, 0 = unlimited)"},
     {.identifier = 'y',
      .access_letters = "y",
      .access_name = "confirm",
      .description = "Actually delete (default: preview only)"},
+    {.identifier = 'N',
+     .access_letters = NULL,
+     .access_name = "newest-first",
+     .description = "Fetch newest matches first instead of oldest first"},
     {.identifier = 'h',
      .access_letters = "h",
      .access_name = "help",
      .description = "Show this help"},
 };
-
-static DiscordStatus search_with_retry(SSL *ssl, const char *token,
-                                       const ResolvedScope *scope,
-                                       const DiscordSearchParams *params,
-                                       DiscordMessageList *out_list) {
-    for (int attempt = 0; attempt < 15; attempt++) {
-        int retry_after_ms = 0;
-        DiscordStatus status;
-        if (scope->is_dm) {
-            status = discord_search_channel_messages(ssl, token,
-                                                     scope->channel_id, params,
-                                                     out_list, &retry_after_ms);
-        } else if (scope->channel_id) {
-            DiscordSearchParams scoped_params = *params;
-            scoped_params.channel_id = scope->channel_id;
-            status = discord_search_guild_messages(ssl, token, scope->guild_id,
-                                                   &scoped_params, out_list,
-                                                   &retry_after_ms);
-        } else {
-            status = discord_search_guild_messages(
-                ssl, token, scope->guild_id, params, out_list, &retry_after_ms);
-        }
-        if (status == DISCORD_ERR_NOT_INDEXED) {
-            printf("waiting for indexing to finish...\n");
-            sleep_ms(retry_after_ms > 0 ? retry_after_ms : 2000);
-            continue;
-        }
-        if (status == DISCORD_ERR_RATE_LIMITED) {
-            continue;
-        }
-        return status;
-    }
-    fprintf(stderr, "gave up waiting for search to become available\n");
-    return DISCORD_ERR_TRANSPORT;
-}
-
-static DiscordStatus run_search(SSL *ssl, const char *token,
-                                const ResolvedScope *scope, const char *content,
-                                const char *author_id, const char *has,
-                                const char *older_than, const char *newer_than,
-                                DiscordMessageList *out_list) {
-    BuiltFilters filters;
-    if (!filters_build(content, author_id, has, older_than, newer_than, 0,
-                       &filters)) {
-        return DISCORD_ERR_JSON;
-    }
-    DiscordStatus status =
-        search_with_retry(ssl, token, scope, &filters.params, out_list);
-    filters_free(&filters);
-    return status;
-}
 
 static int delete_with_retry(SSL *ssl, const char *token,
                              const char *channel_id, const char *message_id) {
@@ -145,9 +98,10 @@ int cmd_purge(SSL *ssl, int argc, char **argv) {
     const char *has_arg = NULL;
     const char *older_than_arg = NULL;
     const char *newer_than_arg = NULL;
-    long limit = 0;
+    long limit = 25;
     bool confirm = false;
     bool me = false;
+    bool newest_first = false;
     cag_option_context context;
     cag_option_init(&context, options, CAG_ARRAY_SIZE(options), argc, argv);
     while (cag_option_fetch(&context)) {
@@ -187,12 +141,18 @@ int cmd_purge(SSL *ssl, int argc, char **argv) {
         case 'y':
             confirm = true;
             break;
+        case 'N':
+            newest_first = true;
+            break;
         case 'h':
             printf("Usage: xcord purge [OPTION]...\n");
             printf("Search and delete messages matching filters. Without "
                    "--confirm, only previews.\n");
             printf("Matches messages from anyone by default; use --me or "
-                   "--author to narrow by sender.\n\n");
+                   "--author to narrow by sender.\n");
+            printf(
+                "Fetches up to 25 matches by default, paginating "
+                "automatically; raise --limit or set it to 0 for no cap.\n\n");
             cag_option_print(options, CAG_ARRAY_SIZE(options), stdout);
             return 0;
         case '?':
@@ -231,12 +191,14 @@ int cmd_purge(SSL *ssl, int argc, char **argv) {
             return 1;
         }
         status = run_search(ssl, token, &scope, content_arg, self_id, has_arg,
-                            older_than_arg, newer_than_arg, &messages);
+                            older_than_arg, newer_than_arg, limit, newest_first,
+                            &messages);
         free(self_id);
         free(self_username);
     } else {
         status = run_search(ssl, token, &scope, content_arg, author_arg,
-                            has_arg, older_than_arg, newer_than_arg, &messages);
+                            has_arg, older_than_arg, newer_than_arg, limit,
+                            newest_first, &messages);
     }
     if (status != DISCORD_OK) {
         const char *msg = discord_last_error_message();
@@ -248,9 +210,6 @@ int cmd_purge(SSL *ssl, int argc, char **argv) {
         return 1;
     }
     size_t count = messages.count;
-    if (limit > 0 && (size_t)limit < count) {
-        count = (size_t)limit;
-    }
     const char *target_name =
         scope.channel_name ? scope.channel_name : scope.guild_name;
     printf("%zu message(s) match in %s (discord reports %d total)\n", count,
@@ -269,8 +228,8 @@ int cmd_purge(SSL *ssl, int argc, char **argv) {
     }
     if (messages.total_results > 0 &&
         (size_t)messages.total_results > messages.count) {
-        printf("note: discord reports more results than this single page "
-               "returned; re-run purge after this batch to continue\n");
+        printf("note: discord reports more results than were fetched; raise "
+               "--limit (or set it to 0) to include more\n");
     }
     if (!confirm) {
         printf(

@@ -10,5 +10,5 @@ typedef struct {
     char *min_id_owned;
 } BuiltFilters;
 
-bool filters_build(const char *content, const char *author_id, const char *has, const char *older_than, const char *newer_than, int offset, BuiltFilters *out);
+bool filters_build(const char *content, const char *author_id, const char *has, const char *older_than, const char *newer_than, int offset, bool newest_first, BuiltFilters *out);
 void filters_free(BuiltFilters *filters);

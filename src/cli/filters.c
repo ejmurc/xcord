@@ -99,7 +99,7 @@ static char **split_csv(const char *s, size_t *out_count) {
 
 bool filters_build(const char *content, const char *author_id, const char *has,
                    const char *older_than, const char *newer_than, int offset,
-                   BuiltFilters *out) {
+                   bool newest_first, BuiltFilters *out) {
     memset(out, 0, sizeof(*out));
     if (author_id) {
         size_t count = 0;
@@ -129,6 +129,8 @@ bool filters_build(const char *content, const char *author_id, const char *has,
     out->params.has = has;
     out->params.offset = offset;
     out->params.include_nsfw = true;
+    out->params.sort_by = "timestamp";
+    out->params.sort_order = newest_first ? "desc" : "asc";
     if (older_than) {
         long long ms;
         if (!parse_duration_ms(older_than, &ms)) {

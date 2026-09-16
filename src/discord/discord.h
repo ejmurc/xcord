@@ -68,6 +68,8 @@ typedef struct {
     const char *min_id;
     int offset;
     bool include_nsfw;
+    const char *sort_by;
+    const char *sort_order;
 } DiscordSearchParams;
 
 DiscordStatus discord_get_current_version(SSL *ssl, const char *branch, char **out_version);

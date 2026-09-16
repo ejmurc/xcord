@@ -251,6 +251,14 @@ static int build_search_path(strbuf_t *buf, const char *base_path,
                            params ? params->min_id : NULL) < 0) {
         return -1;
     }
+    if (append_query_param(buf, &first, "sort_by",
+                           params ? params->sort_by : NULL) < 0) {
+        return -1;
+    }
+    if (append_query_param(buf, &first, "sort_order",
+                           params ? params->sort_order : NULL) < 0) {
+        return -1;
+    }
     if (params && params->offset > 0) {
         char offset_str[16];
         snprintf(offset_str, sizeof(offset_str), "%d", params->offset);

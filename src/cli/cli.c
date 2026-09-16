@@ -1,25 +1,13 @@
 #include "cli.h"
+#include "common/fsutil.h"
 #include "common/tty.h"
 #include "credentials/credentials.h"
 #include <sodium.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#if defined(_WIN32)
-#include <io.h>
-#else
-#include <unistd.h>
-#endif
 
 #define XCORD_APP_NAME "xcord"
-
-static int file_exists(const char *path) {
-#if defined(_WIN32)
-    return _access(path, 0) == 0;
-#else
-    return access(path, 0) == 0;
-#endif
-}
 
 int cli_credentials_exist(void) {
     char *filepath = get_credentials_filepath(XCORD_APP_NAME);

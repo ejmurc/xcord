@@ -17,9 +17,10 @@ typedef struct {
 } cli_command_t;
 
 static const cli_command_t commands[] = {
-    {"login", cmd_login, true},   {"whoami", cmd_whoami, true},
-    {"guilds", cmd_guilds, true}, {"logout", cmd_logout, false},
-    {"purge", cmd_purge, true},   {"channels", cmd_channels, true},
+    {"login", cmd_login, true},     {"whoami", cmd_whoami, true},
+    {"guilds", cmd_guilds, true},   {"logout", cmd_logout, false},
+    {"purge", cmd_purge, true},     {"channels", cmd_channels, true},
+    {"archive", cmd_archive, true},
 };
 
 int main(int argc, char **argv) {
