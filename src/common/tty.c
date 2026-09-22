@@ -1,20 +1,9 @@
 #include "tty.h"
+#include "rawterm.h"
 #include <stdio.h>
 #include <stdlib.h>
 #ifdef _WIN32
 #include <conio.h>
-#else
-#include <signal.h>
-#include <termios.h>
-#include <unistd.h>
-static struct termios g_oldt;
-static volatile sig_atomic_t g_restore = 0;
-static void restore_terminal(int sig) {
-    if (g_restore)
-        tcsetattr(STDIN_FILENO, TCSANOW, &g_oldt);
-    signal(sig, SIG_DFL);
-    raise(sig);
-}
 #endif
 char *get_password(void) {
     size_t capacity = 64;
@@ -47,27 +36,14 @@ char *get_password(void) {
         }
     }
 #else
-    struct termios newt;
-    int is_tty = tcgetattr(STDIN_FILENO, &g_oldt) == 0;
-    if (is_tty) {
-        struct sigaction sa = {0};
-        sa.sa_handler = restore_terminal;
-        sigemptyset(&sa.sa_mask);
-        sigaction(SIGINT, &sa, NULL);
-        sigaction(SIGTERM, &sa, NULL);
-        newt = g_oldt;
-        newt.c_lflag &= (tcflag_t)~ECHO;
-        g_restore = 1;
-        tcsetattr(STDIN_FILENO, TCSANOW, &newt);
-    }
+    int is_tty = rawterm_enable(false);
     while ((ch = getchar()) != '\n' && ch != EOF) {
         if (length >= capacity - 1) {
             capacity *= 2;
             char *temp = realloc(password, capacity);
             if (!temp) {
                 if (is_tty) {
-                    tcsetattr(STDIN_FILENO, TCSANOW, &g_oldt);
-                    g_restore = 0;
+                    rawterm_disable();
                 }
                 free(password);
                 return NULL;
@@ -77,13 +53,43 @@ char *get_password(void) {
         password[length++] = (char)ch;
     }
     if (is_tty) {
-        tcsetattr(STDIN_FILENO, TCSANOW, &g_oldt);
-        g_restore = 0;
+        rawterm_disable();
     }
 #endif
     password[length] = '\0';
     printf("\n");
     return password;
+}
+char *read_line(const char *prompt) {
+    if (prompt) {
+        printf("%s", prompt);
+        fflush(stdout);
+    }
+    size_t capacity = 64;
+    size_t length = 0;
+    char *buf = malloc(capacity);
+    if (!buf) {
+        return NULL;
+    }
+    int ch;
+    while ((ch = getchar()) != '\n' && ch != EOF) {
+        if (length + 1 >= capacity) {
+            capacity *= 2;
+            char *tmp = realloc(buf, capacity);
+            if (!tmp) {
+                free(buf);
+                return NULL;
+            }
+            buf = tmp;
+        }
+        buf[length++] = (char)ch;
+    }
+    if (ch == EOF && length == 0) {
+        free(buf);
+        return NULL;
+    }
+    buf[length] = '\0';
+    return buf;
 }
 void flush_stdin(void) {
     int c;

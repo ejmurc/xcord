@@ -53,6 +53,7 @@ add_library(common
   src/common/strutil.c
   src/common/timeutil.c
   src/common/fsutil.c
+  src/common/rawterm.c
 )
 target_include_directories(common PUBLIC src/)
 target_link_libraries(common PRIVATE xcord_options)
@@ -83,6 +84,8 @@ add_executable(main
   src/cli/scope.c
   src/cli/filters.c
   src/cli/search.c
+  src/cli/select.c
+  src/cli/delete.c
   src/cli/cmd_login.c
   src/cli/cmd_whoami.c
   src/cli/cmd_guilds.c
@@ -90,6 +93,7 @@ add_executable(main
   src/cli/cmd_purge.c
   src/cli/cmd_channels.c
   src/cli/cmd_archive.c
+  src/cli/cmd_wizard.c
 )
 target_link_libraries(main PRIVATE discord net common credentials cargs yyjson xcord_options)
 find_program(CLANG_FORMAT clang-format)

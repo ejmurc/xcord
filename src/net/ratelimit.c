@@ -12,8 +12,34 @@
 #include <time.h>
 #endif
 
-#define BASE_DELAY_MS 150
-#define BASE_JITTER_MS 150
+#define DEFAULT_BASE_DELAY_MS 3000
+#define DEFAULT_BASE_JITTER_MS 2000
+
+static long base_delay_ms(void) {
+    const char *env = getenv("XCORD_RATE_DELAY_MS");
+    if (!env || !*env) {
+        return DEFAULT_BASE_DELAY_MS;
+    }
+    char *end = NULL;
+    long parsed = strtol(env, &end, 10);
+    if (end == env || parsed < 0) {
+        return DEFAULT_BASE_DELAY_MS;
+    }
+    return parsed;
+}
+
+static long base_jitter_ms(void) {
+    const char *env = getenv("XCORD_RATE_JITTER_MS");
+    if (!env || !*env) {
+        return DEFAULT_BASE_JITTER_MS;
+    }
+    char *end = NULL;
+    long parsed = strtol(env, &end, 10);
+    if (end == env || parsed < 0) {
+        return DEFAULT_BASE_JITTER_MS;
+    }
+    return parsed;
+}
 
 typedef struct {
     char *key;
@@ -211,7 +237,7 @@ static int record_bucket_for_route(const char *route, const char *bucket) {
 void ratelimit_wait(const char *method, const char *path) {
     char *route = normalize_route(method, path);
     if (!route) {
-        sleep_ms(BASE_DELAY_MS + jitter_ms(BASE_JITTER_MS));
+        sleep_ms(base_delay_ms() + jitter_ms((long)base_jitter_ms()));
         return;
     }
     const char *bucket = find_bucket_for_route(route);
@@ -224,7 +250,7 @@ void ratelimit_wait(const char *method, const char *path) {
         }
     }
     free(route);
-    sleep_ms(BASE_DELAY_MS + jitter_ms(BASE_JITTER_MS));
+    sleep_ms(base_delay_ms() + jitter_ms((long)base_jitter_ms()));
 }
 
 void ratelimit_update(const char *method, const char *path,

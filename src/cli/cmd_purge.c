@@ -1,4 +1,5 @@
 #include "cli.h"
+#include "delete.h"
 #include "discord/discord.h"
 #include "scope.h"
 #include "search.h"
@@ -73,21 +74,6 @@ static struct cag_option options[] = {
      .access_name = "help",
      .description = "Show this help"},
 };
-
-static int delete_with_retry(SSL *ssl, const char *token,
-                             const char *channel_id, const char *message_id) {
-    for (int attempt = 0; attempt < 5; attempt++) {
-        DiscordStatus status =
-            discord_delete_message(ssl, token, channel_id, message_id);
-        if (status == DISCORD_OK) {
-            return 1;
-        }
-        if (status != DISCORD_ERR_RATE_LIMITED) {
-            return 0;
-        }
-    }
-    return 0;
-}
 
 int cmd_purge(SSL *ssl, int argc, char **argv) {
     const char *guild_arg = NULL;
@@ -241,22 +227,15 @@ int cmd_purge(SSL *ssl, int argc, char **argv) {
         free(token);
         return 0;
     }
-    size_t deleted = 0;
-    size_t failed = 0;
-    for (size_t i = 0; i < count; i++) {
-        if (delete_with_retry(ssl, token, messages.items[i].channel_id,
-                              messages.items[i].id)) {
-            deleted++;
-        } else {
-            failed++;
-        }
-        printf("\rdeleted %zu/%zu (%zu failed)", deleted, count, failed);
-        fflush(stdout);
-    }
-    printf("\n");
+    printf("starting deletion, pace is intentionally slow (tune with "
+           "XCORD_RATE_DELAY_MS/XCORD_RATE_JITTER_MS)\n");
+    DeleteResult delete_result =
+        delete_messages_verbose(ssl, token, &messages, count);
+    printf("done: %zu deleted, %zu failed\n", delete_result.deleted,
+           delete_result.failed);
     discord_message_list_free(&messages);
     scope_free(&scope);
     sodium_memzero(token, strlen(token));
     free(token);
-    return failed > 0 ? 1 : 0;
+    return delete_result.failed > 0 ? 1 : 0;
 }
