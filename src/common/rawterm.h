@@ -4,6 +4,8 @@
 
 int rawterm_enable(bool disable_line_buffering);
 void rawterm_disable(void);
+int rawterm_rows(void);
+void rawterm_flush_input(void);
 bool stdin_is_tty(void);
 bool stdout_is_tty(void);
 

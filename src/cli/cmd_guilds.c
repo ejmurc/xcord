@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "cli.h"
+#include "common/spinner.h"
 #include "discord/discord.h"
 
 static struct cag_option options[] = {{.identifier = 'h',
@@ -32,7 +33,9 @@ int cmd_guilds(NetConn* conn, int argc, char** argv) {
     return 1;
   }
   DiscordGuildList guilds;
+  spinner_start("Loading guilds");
   DiscordStatus status = discord_get_guilds(conn, token, &guilds);
+  spinner_stop();
   sodium_memzero(token, strlen(token));
   free(token);
   if (status != DISCORD_OK) {

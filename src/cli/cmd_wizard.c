@@ -7,6 +7,7 @@
 
 #include "cli.h"
 #include "common/fsutil.h"
+#include "common/spinner.h"
 #include "common/strutil.h"
 #include "common/tty.h"
 #include "credentials/credentials.h"
@@ -65,7 +66,10 @@ static void free_items(SelectItem* items, size_t count) {
 static SelectResult select_guild_targets(NetConn* conn, const char* token,
                                          Job* job) {
   DiscordGuildList guilds;
-  if (discord_get_guilds(conn, token, &guilds) != DISCORD_OK) {
+  spinner_start("Loading guilds");
+  DiscordStatus guild_status = discord_get_guilds(conn, token, &guilds);
+  spinner_stop();
+  if (guild_status != DISCORD_OK) {
     fprintf(stderr, "failed to list guilds\n");
     return SELECT_ERROR;
   }
@@ -95,8 +99,13 @@ static SelectResult select_guild_targets(NetConn* conn, const char* token,
     const char* guild_label =
         safe_label(guilds.items[g].name, guilds.items[g].id);
     DiscordChannelList channels;
-    if (discord_get_guild_channels(conn, token, guilds.items[g].id,
-                                   &channels) != DISCORD_OK) {
+    char loading[300];
+    snprintf(loading, sizeof(loading), "Loading channels in %s", guild_label);
+    spinner_start(loading);
+    DiscordStatus channel_status =
+        discord_get_guild_channels(conn, token, guilds.items[g].id, &channels);
+    spinner_stop();
+    if (channel_status != DISCORD_OK) {
       printf("failed to list channels in %s, using the whole server\n",
              guild_label);
       memset(&channels, 0, sizeof(channels));
@@ -165,7 +174,10 @@ static SelectResult select_guild_targets(NetConn* conn, const char* token,
 static SelectResult select_dm_targets(NetConn* conn, const char* token,
                                       Job* job) {
   DiscordChannelList dms;
-  if (discord_get_dm_channels(conn, token, &dms) != DISCORD_OK) {
+  spinner_start("Loading DMs");
+  DiscordStatus dm_status = discord_get_dm_channels(conn, token, &dms);
+  spinner_stop();
+  if (dm_status != DISCORD_OK) {
     printf("failed to list DMs, skipping\n");
     return SELECT_OK;
   }

@@ -9,9 +9,16 @@
 #include <conio.h>
 #endif
 
+#define FRAME_OVERHEAD 5
+#define MIN_VIEWPORT 3
+
 typedef enum {
   KEY_UP,
   KEY_DOWN,
+  KEY_PAGE_UP,
+  KEY_PAGE_DOWN,
+  KEY_HOME,
+  KEY_END,
   KEY_SPACE,
   KEY_ENTER,
   KEY_CANCEL,
@@ -23,13 +30,22 @@ static key_t read_key(void) {
   int ch = _getch();
   if (ch == 0 || ch == 0xE0) {
     int ch2 = _getch();
-    if (ch2 == 72) {
-      return KEY_UP;
+    switch (ch2) {
+      case 72:
+        return KEY_UP;
+      case 80:
+        return KEY_DOWN;
+      case 73:
+        return KEY_PAGE_UP;
+      case 81:
+        return KEY_PAGE_DOWN;
+      case 71:
+        return KEY_HOME;
+      case 79:
+        return KEY_END;
+      default:
+        return KEY_OTHER;
     }
-    if (ch2 == 80) {
-      return KEY_DOWN;
-    }
-    return KEY_OTHER;
   }
   if (ch == ' ') {
     return KEY_SPACE;
@@ -56,6 +72,28 @@ static key_t read_key(void) {
       if (ch3 == 'B') {
         return KEY_DOWN;
       }
+      if (ch3 == 'H') {
+        return KEY_HOME;
+      }
+      if (ch3 == 'F') {
+        return KEY_END;
+      }
+      if (ch3 >= '1' && ch3 <= '8' && getchar() == '~') {
+        switch (ch3) {
+          case '5':
+            return KEY_PAGE_UP;
+          case '6':
+            return KEY_PAGE_DOWN;
+          case '1':
+          case '7':
+            return KEY_HOME;
+          case '4':
+          case '8':
+            return KEY_END;
+          default:
+            break;
+        }
+      }
       return KEY_OTHER;
     }
     return KEY_CANCEL;
@@ -73,18 +111,68 @@ static key_t read_key(void) {
 #endif
 }
 
-static void render(const char* title, SelectItem* items, size_t count,
-                   size_t cursor, int first_draw) {
-  if (!first_draw) {
-    printf("\x1b[%zuA", count + 2);
+typedef struct {
+  size_t cursor;
+  size_t top;
+  size_t drawn;
+} ViewState;
+
+static size_t viewport_size(size_t count) {
+  int rows = rawterm_rows();
+  size_t available = rows > FRAME_OVERHEAD + MIN_VIEWPORT
+                         ? (size_t)(rows - FRAME_OVERHEAD)
+                         : MIN_VIEWPORT;
+  return count < available ? count : available;
+}
+
+static void scroll_into_view(ViewState* view, size_t count, size_t viewport) {
+  if (view->cursor < view->top) {
+    view->top = view->cursor;
+  } else if (view->cursor >= view->top + viewport) {
+    view->top = view->cursor - viewport + 1;
   }
+  if (view->top + viewport > count) {
+    view->top = count - viewport;
+  }
+}
+
+static void render(const char* title, const SelectItem* items, size_t count,
+                   ViewState* view) {
+  size_t viewport = viewport_size(count);
+  int scrolling = count > viewport;
+  scroll_into_view(view, count, viewport);
+  if (view->drawn > 0) {
+    printf("\x1b[%zuA", view->drawn);
+  }
+  size_t lines = 2;
   printf("\x1b[2K\r%s\n", title);
   printf(
-      "\x1b[2K\r(space: toggle, enter: confirm, up/down: move, q: cancel)\n");
-  for (size_t i = 0; i < count; i++) {
-    printf("\x1b[2K\r%s [%s] %s\n", i == cursor ? ">" : " ",
-           items[i].selected ? "x" : " ", items[i].label);
+      "\x1b[2K\r(space: toggle, enter: confirm, arrows/pgup/pgdn: move, q: "
+      "cancel)\n");
+  if (scrolling) {
+    if (view->top > 0) {
+      printf("\x1b[2K\r  ... %zu more above\n", view->top);
+    } else {
+      printf("\x1b[2K\r\n");
+    }
+    lines++;
   }
+  for (size_t i = view->top; i < view->top + viewport; i++) {
+    printf("\x1b[2K\r%s [%s] %s\n", i == view->cursor ? ">" : " ",
+           items[i].selected ? "x" : " ", items[i].label);
+    lines++;
+  }
+  if (scrolling) {
+    size_t below = count - (view->top + viewport);
+    if (below > 0) {
+      printf("\x1b[2K\r  ... %zu more below\n", below);
+    } else {
+      printf("\x1b[2K\r\n");
+    }
+    lines++;
+  }
+  printf("\x1b[J");
+  view->drawn = lines;
   fflush(stdout);
 }
 
@@ -159,16 +247,25 @@ int interactive_multiselect(const char* title, SelectItem* items,
     fallback_multiselect(title, items, count);
     return 0;
   }
-  size_t cursor = 0;
-  render(title, items, count, cursor, 1);
+  ViewState view = {0, 0, 0};
+  render(title, items, count, &view);
   for (;;) {
     key_t key = read_key();
+    size_t page = viewport_size(count);
     if (key == KEY_UP) {
-      cursor = cursor == 0 ? count - 1 : cursor - 1;
+      view.cursor = view.cursor == 0 ? count - 1 : view.cursor - 1;
     } else if (key == KEY_DOWN) {
-      cursor = cursor == count - 1 ? 0 : cursor + 1;
+      view.cursor = view.cursor == count - 1 ? 0 : view.cursor + 1;
+    } else if (key == KEY_PAGE_UP) {
+      view.cursor = view.cursor > page ? view.cursor - page : 0;
+    } else if (key == KEY_PAGE_DOWN) {
+      view.cursor = view.cursor + page < count ? view.cursor + page : count - 1;
+    } else if (key == KEY_HOME) {
+      view.cursor = 0;
+    } else if (key == KEY_END) {
+      view.cursor = count - 1;
     } else if (key == KEY_SPACE) {
-      items[cursor].selected = !items[cursor].selected;
+      items[view.cursor].selected = !items[view.cursor].selected;
     } else if (key == KEY_ENTER) {
       rawterm_disable();
       return 0;
@@ -176,6 +273,6 @@ int interactive_multiselect(const char* title, SelectItem* items,
       rawterm_disable();
       return -1;
     }
-    render(title, items, count, cursor, 0);
+    render(title, items, count, &view);
   }
 }

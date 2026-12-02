@@ -3,11 +3,15 @@
 #include <stdio.h>
 #if defined(_WIN32)
 #include <io.h>
+#include <windows.h>
 #else
 #include <signal.h>
+#include <sys/ioctl.h>
 #include <termios.h>
 #include <unistd.h>
 static struct termios g_oldt;
+static struct sigaction g_old_int;
+static struct sigaction g_old_term;
 static volatile sig_atomic_t g_restore = 0;
 static void restore_terminal(int sig) {
   if (g_restore) tcsetattr(STDIN_FILENO, TCSANOW, &g_oldt);
@@ -15,6 +19,8 @@ static void restore_terminal(int sig) {
   raise(sig);
 }
 #endif
+
+#define DEFAULT_ROWS 24
 
 int rawterm_enable(bool disable_line_buffering) {
 #if defined(_WIN32)
@@ -27,8 +33,8 @@ int rawterm_enable(bool disable_line_buffering) {
   struct sigaction sa = {0};
   sa.sa_handler = restore_terminal;
   sigemptyset(&sa.sa_mask);
-  sigaction(SIGINT, &sa, NULL);
-  sigaction(SIGTERM, &sa, NULL);
+  sigaction(SIGINT, &sa, &g_old_int);
+  sigaction(SIGTERM, &sa, &g_old_term);
   struct termios newt = g_oldt;
   newt.c_lflag &= (tcflag_t)~ECHO;
   if (disable_line_buffering) {
@@ -48,8 +54,37 @@ void rawterm_disable(void) {
 #else
   if (g_restore) {
     tcsetattr(STDIN_FILENO, TCSANOW, &g_oldt);
+    sigaction(SIGINT, &g_old_int, NULL);
+    sigaction(SIGTERM, &g_old_term, NULL);
     g_restore = 0;
   }
+#endif
+}
+
+int rawterm_rows(void) {
+#if defined(_WIN32)
+  CONSOLE_SCREEN_BUFFER_INFO info;
+  if (GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &info)) {
+    return info.srWindow.Bottom - info.srWindow.Top + 1;
+  }
+  return DEFAULT_ROWS;
+#else
+  struct winsize ws;
+  if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_row > 0) {
+    return (int)ws.ws_row;
+  }
+  return DEFAULT_ROWS;
+#endif
+}
+
+void rawterm_flush_input(void) {
+  if (!stdin_is_tty()) {
+    return;
+  }
+#if defined(_WIN32)
+  FlushConsoleInputBuffer(GetStdHandle(STD_INPUT_HANDLE));
+#else
+  tcflush(STDIN_FILENO, TCIFLUSH);
 #endif
 }
 

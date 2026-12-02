@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "cli.h"
+#include "common/spinner.h"
 #include "discord/discord.h"
 #include "scope.h"
 
@@ -90,7 +91,9 @@ int cmd_channels(NetConn* conn, int argc, char** argv) {
   char* guild_id = NULL;
   char* guild_name = NULL;
   if (dm) {
+    spinner_start("Loading DMs");
     status = discord_get_dm_channels(conn, token, &channels);
+    spinner_stop();
   } else {
     ScopeStatus scope_status =
         scope_resolve_guild(conn, token, guild_arg, &guild_id, &guild_name);
@@ -99,7 +102,9 @@ int cmd_channels(NetConn* conn, int argc, char** argv) {
       free(token);
       return 1;
     }
+    spinner_start("Loading channels");
     status = discord_get_guild_channels(conn, token, guild_id, &channels);
+    spinner_stop();
   }
   if (status != DISCORD_OK) {
     const char* msg = discord_last_error_message();

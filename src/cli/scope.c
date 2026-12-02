@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "common/spinner.h"
 #include "common/strutil.h"
 
 typedef struct {
@@ -127,7 +128,9 @@ ScopeStatus scope_resolve_guild(NetConn* conn, const char* token,
     return take_snowflake(query, out_id, out_name);
   }
   DiscordGuildList guilds;
+  spinner_start("Loading guilds");
   DiscordStatus status = discord_get_guilds(conn, token, &guilds);
+  spinner_stop();
   if (status != DISCORD_OK) {
     fprintf(stderr, "failed to list guilds\n");
     return SCOPE_ERR_TRANSPORT;
@@ -166,8 +169,10 @@ ScopeStatus scope_resolve_channel(NetConn* conn, const char* token,
     return take_snowflake(query, out_id, out_name);
   }
   DiscordChannelList channels;
+  spinner_start("Loading channels");
   DiscordStatus status =
       discord_get_guild_channels(conn, token, guild_id, &channels);
+  spinner_stop();
   if (status != DISCORD_OK) {
     fprintf(stderr, "failed to list channels\n");
     return SCOPE_ERR_TRANSPORT;
@@ -190,7 +195,9 @@ ScopeStatus scope_resolve_dm(NetConn* conn, const char* token,
     return take_snowflake(query, out_id, out_name);
   }
   DiscordChannelList channels;
+  spinner_start("Loading DMs");
   DiscordStatus status = discord_get_dm_channels(conn, token, &channels);
+  spinner_stop();
   if (status != DISCORD_OK) {
     fprintf(stderr, "failed to list dms\n");
     return SCOPE_ERR_TRANSPORT;

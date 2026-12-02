@@ -28,6 +28,7 @@ else()
   endif()
 endif()
 find_package(OpenSSL REQUIRED)
+find_package(Threads REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(sodium REQUIRED IMPORTED_TARGET GLOBAL libsodium)
 include(FetchContent)
@@ -55,10 +56,11 @@ add_library(common
   src/common/timeutil.c
   src/common/fsutil.c
   src/common/rawterm.c
+  src/common/spinner.c
   src/common/interrupt.c
 )
 target_include_directories(common PUBLIC src/)
-target_link_libraries(common PRIVATE xcord_options)
+target_link_libraries(common PUBLIC Threads::Threads PRIVATE xcord_options)
 add_library(net
   src/net/ssl.c
   src/net/http.c
