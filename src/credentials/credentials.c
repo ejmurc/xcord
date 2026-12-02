@@ -186,6 +186,33 @@ char* get_credentials_filepath(const char* appname) {
   return filepath;
 }
 
+char* get_job_filepath(const char* appname, const char* name) {
+  char* dir = get_config_dir(appname);
+  if (!dir) {
+    return NULL;
+  }
+  size_t len = strlen(dir) + strlen(name) + 16;
+  char* jobs_dir = malloc(len);
+  if (!jobs_dir) {
+    free(dir);
+    return NULL;
+  }
+  snprintf(jobs_dir, len, "%s/jobs", dir);
+  free(dir);
+  if (mkdir_p(jobs_dir) != 0) {
+    free(jobs_dir);
+    return NULL;
+  }
+  char* filepath = malloc(len);
+  if (!filepath) {
+    free(jobs_dir);
+    return NULL;
+  }
+  snprintf(filepath, len, "%s/%s", jobs_dir, name);
+  free(jobs_dir);
+  return filepath;
+}
+
 int save_credentials(const char* filepath, const char* credentials,
                      const char* password) {
   if (!filepath || !credentials || !password) {

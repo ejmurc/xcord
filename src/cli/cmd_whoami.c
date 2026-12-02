@@ -12,7 +12,7 @@ static struct cag_option options[] = {{.identifier = 'h',
                                        .access_name = "help",
                                        .description = "Show this help"}};
 
-int cmd_whoami(SSL* ssl, int argc, char** argv) {
+int cmd_whoami(NetConn* conn, int argc, char** argv) {
   cag_option_context context;
   cag_option_init(&context, options, CAG_ARRAY_SIZE(options), argc, argv);
   while (cag_option_fetch(&context)) {
@@ -34,7 +34,7 @@ int cmd_whoami(SSL* ssl, int argc, char** argv) {
   char* user_id;
   char* username;
   DiscordStatus status =
-      discord_get_current_user(ssl, token, &user_id, &username);
+      discord_get_current_user(conn, token, &user_id, &username);
   sodium_memzero(token, strlen(token));
   free(token);
   if (status != DISCORD_OK) {

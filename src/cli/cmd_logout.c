@@ -14,8 +14,8 @@ static struct cag_option options[] = {{.identifier = 'h',
                                        .access_name = "help",
                                        .description = "Show this help"}};
 
-int cmd_logout(SSL* ssl, int argc, char** argv) {
-  (void)ssl;
+int cmd_logout(NetConn* conn, int argc, char** argv) {
+  (void)conn;
   cag_option_context context;
   cag_option_init(&context, options, CAG_ARRAY_SIZE(options), argc, argv);
   while (cag_option_fetch(&context)) {

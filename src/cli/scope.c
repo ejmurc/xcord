@@ -115,9 +115,10 @@ static ScopeStatus match_in_channel_list(const DiscordChannelList* channels,
   return result;
 }
 
-ScopeStatus scope_resolve_guild(SSL* ssl, const char* token, const char* query,
-                                char** out_id, char** out_name) {
-  if (!ssl || !token || !query || !out_id || !out_name) {
+ScopeStatus scope_resolve_guild(NetConn* conn, const char* token,
+                                const char* query, char** out_id,
+                                char** out_name) {
+  if (!conn || !token || !query || !out_id || !out_name) {
     return SCOPE_ERR_INVALID_ARGS;
   }
   *out_id = NULL;
@@ -126,7 +127,7 @@ ScopeStatus scope_resolve_guild(SSL* ssl, const char* token, const char* query,
     return take_snowflake(query, out_id, out_name);
   }
   DiscordGuildList guilds;
-  DiscordStatus status = discord_get_guilds(ssl, token, &guilds);
+  DiscordStatus status = discord_get_guilds(conn, token, &guilds);
   if (status != DISCORD_OK) {
     fprintf(stderr, "failed to list guilds\n");
     return SCOPE_ERR_TRANSPORT;
@@ -153,10 +154,10 @@ ScopeStatus scope_resolve_guild(SSL* ssl, const char* token, const char* query,
   return result;
 }
 
-ScopeStatus scope_resolve_channel(SSL* ssl, const char* token,
+ScopeStatus scope_resolve_channel(NetConn* conn, const char* token,
                                   const char* guild_id, const char* query,
                                   char** out_id, char** out_name) {
-  if (!ssl || !token || !guild_id || !query || !out_id || !out_name) {
+  if (!conn || !token || !guild_id || !query || !out_id || !out_name) {
     return SCOPE_ERR_INVALID_ARGS;
   }
   *out_id = NULL;
@@ -166,7 +167,7 @@ ScopeStatus scope_resolve_channel(SSL* ssl, const char* token,
   }
   DiscordChannelList channels;
   DiscordStatus status =
-      discord_get_guild_channels(ssl, token, guild_id, &channels);
+      discord_get_guild_channels(conn, token, guild_id, &channels);
   if (status != DISCORD_OK) {
     fprintf(stderr, "failed to list channels\n");
     return SCOPE_ERR_TRANSPORT;
@@ -177,9 +178,10 @@ ScopeStatus scope_resolve_channel(SSL* ssl, const char* token,
   return result;
 }
 
-ScopeStatus scope_resolve_dm(SSL* ssl, const char* token, const char* query,
-                             char** out_id, char** out_name) {
-  if (!ssl || !token || !query || !out_id || !out_name) {
+ScopeStatus scope_resolve_dm(NetConn* conn, const char* token,
+                             const char* query, char** out_id,
+                             char** out_name) {
+  if (!conn || !token || !query || !out_id || !out_name) {
     return SCOPE_ERR_INVALID_ARGS;
   }
   *out_id = NULL;
@@ -188,7 +190,7 @@ ScopeStatus scope_resolve_dm(SSL* ssl, const char* token, const char* query,
     return take_snowflake(query, out_id, out_name);
   }
   DiscordChannelList channels;
-  DiscordStatus status = discord_get_dm_channels(ssl, token, &channels);
+  DiscordStatus status = discord_get_dm_channels(conn, token, &channels);
   if (status != DISCORD_OK) {
     fprintf(stderr, "failed to list dms\n");
     return SCOPE_ERR_TRANSPORT;
@@ -199,10 +201,10 @@ ScopeStatus scope_resolve_dm(SSL* ssl, const char* token, const char* query,
   return result;
 }
 
-ScopeStatus scope_resolve(SSL* ssl, const char* token, const char* guild_query,
-                          const char* channel_query, const char* dm_query,
-                          ResolvedScope* out_scope) {
-  if (!ssl || !token || !out_scope) {
+ScopeStatus scope_resolve(NetConn* conn, const char* token,
+                          const char* guild_query, const char* channel_query,
+                          const char* dm_query, ResolvedScope* out_scope) {
+  if (!conn || !token || !out_scope) {
     return SCOPE_ERR_INVALID_ARGS;
   }
   memset(out_scope, 0, sizeof(*out_scope));
@@ -212,7 +214,7 @@ ScopeStatus scope_resolve(SSL* ssl, const char* token, const char* guild_query,
       return SCOPE_ERR_INVALID_ARGS;
     }
     out_scope->is_dm = true;
-    return scope_resolve_dm(ssl, token, dm_query, &out_scope->channel_id,
+    return scope_resolve_dm(conn, token, dm_query, &out_scope->channel_id,
                             &out_scope->channel_name);
   }
   if (!guild_query) {
@@ -224,13 +226,13 @@ ScopeStatus scope_resolve(SSL* ssl, const char* token, const char* guild_query,
     return SCOPE_ERR_INVALID_ARGS;
   }
   ScopeStatus status = scope_resolve_guild(
-      ssl, token, guild_query, &out_scope->guild_id, &out_scope->guild_name);
+      conn, token, guild_query, &out_scope->guild_id, &out_scope->guild_name);
   if (status != SCOPE_OK) {
     return status;
   }
   if (channel_query) {
     status =
-        scope_resolve_channel(ssl, token, out_scope->guild_id, channel_query,
+        scope_resolve_channel(conn, token, out_scope->guild_id, channel_query,
                               &out_scope->channel_id, &out_scope->channel_name);
     if (status != SCOPE_OK) {
       free(out_scope->guild_id);

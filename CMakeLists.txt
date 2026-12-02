@@ -55,6 +55,7 @@ add_library(common
   src/common/timeutil.c
   src/common/fsutil.c
   src/common/rawterm.c
+  src/common/interrupt.c
 )
 target_include_directories(common PUBLIC src/)
 target_link_libraries(common PRIVATE xcord_options)
@@ -84,9 +85,9 @@ add_executable(main
   src/cli/cli.c
   src/cli/scope.c
   src/cli/filters.c
-  src/cli/search.c
   src/cli/select.c
-  src/cli/delete.c
+  src/cli/job.c
+  src/cli/jobargs.c
   src/cli/cmd_login.c
   src/cli/cmd_whoami.c
   src/cli/cmd_guilds.c

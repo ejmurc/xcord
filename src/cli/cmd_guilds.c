@@ -12,7 +12,7 @@ static struct cag_option options[] = {{.identifier = 'h',
                                        .access_name = "help",
                                        .description = "Show this help"}};
 
-int cmd_guilds(SSL* ssl, int argc, char** argv) {
+int cmd_guilds(NetConn* conn, int argc, char** argv) {
   cag_option_context context;
   cag_option_init(&context, options, CAG_ARRAY_SIZE(options), argc, argv);
   while (cag_option_fetch(&context)) {
@@ -32,7 +32,7 @@ int cmd_guilds(SSL* ssl, int argc, char** argv) {
     return 1;
   }
   DiscordGuildList guilds;
-  DiscordStatus status = discord_get_guilds(ssl, token, &guilds);
+  DiscordStatus status = discord_get_guilds(conn, token, &guilds);
   sodium_memzero(token, strlen(token));
   free(token);
   if (status != DISCORD_OK) {

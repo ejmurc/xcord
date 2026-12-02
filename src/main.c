@@ -1,10 +1,13 @@
-#include <openssl/ssl.h>
 #include <sodium.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "cli/cli.h"
+#include "common/interrupt.h"
+#include "common/timeutil.h"
+#include "discord/discord.h"
 #include "net/err.h"
 #include "net/ratelimit.h"
 #include "net/ssl.h"
@@ -12,7 +15,11 @@
 #include <windows.h>
 #endif
 
-typedef int (*cmd_fn)(SSL* ssl, int argc, char** argv);
+#define API_HOST "discord.com"
+#define API_PORT 443
+#define CONNECT_ATTEMPTS 5
+
+typedef int (*cmd_fn)(NetConn* conn, int argc, char** argv);
 
 typedef struct {
   const char* name;
@@ -27,6 +34,31 @@ static const cli_command_t commands[] = {
     {"archive", cmd_archive, true}, {"wizard", cmd_wizard, true},
 };
 
+static int timeout_ms_from_env(void) {
+  const char* env = getenv("XCORD_TIMEOUT_MS");
+  if (!env || !*env) {
+    return 0;
+  }
+  long parsed = strtol(env, NULL, 10);
+  return parsed > 0 && parsed < 3600000 ? (int)parsed : 0;
+}
+
+static NetConn* connect_with_retries(void) {
+  for (int attempt = 0; attempt < CONNECT_ATTEMPTS; attempt++) {
+    NetConn* conn = net_conn_open(API_HOST, API_PORT, timeout_ms_from_env());
+    if (conn) {
+      return conn;
+    }
+    fprintf(stderr, "failed to connect: %s\n", net_strerror(net_errno));
+    if (attempt + 1 == CONNECT_ATTEMPTS || interrupt_requested() ||
+        net_errno == NET_EVERIFY) {
+      break;
+    }
+    sleep_ms(2000L << attempt);
+  }
+  return NULL;
+}
+
 int main(int argc, char** argv) {
   if (sodium_init() < 0) {
     fprintf(stderr, "failed to initialize libsodium\n");
@@ -37,6 +69,7 @@ int main(int argc, char** argv) {
             net_strerror(net_errno));
     return 1;
   }
+  interrupt_install();
 #if defined(_WIN32)
   HANDLE console_handle = GetStdHandle(STD_OUTPUT_HANDLE);
   DWORD console_mode = 0;
@@ -73,32 +106,18 @@ int main(int argc, char** argv) {
     net_shutdown();
     return 1;
   }
-  SSL_CTX* ctx = NULL;
-  SSL* ssl = NULL;
+  NetConn* conn = NULL;
   if (matched->needs_network) {
-    ctx = ssl_ctx_new();
-    if (!ctx) {
-      fprintf(stderr, "failed to create ssl context: %s\n",
-              net_strerror(net_errno));
-      net_shutdown();
-      return 1;
-    }
-    ssl = ssl_connect(ctx, "discord.com", 443);
-    if (!ssl) {
-      fprintf(stderr, "failed to connect: %s\n", net_strerror(net_errno));
-      SSL_CTX_free(ctx);
+    conn = connect_with_retries();
+    if (!conn) {
       net_shutdown();
       return 1;
     }
   }
-  int result = matched->fn(ssl, sub_argc, sub_argv);
+  int result = matched->fn(conn, sub_argc, sub_argv);
   ratelimit_cleanup();
-  if (ssl) {
-    ssl_disconnect(ssl);
-  }
-  if (ctx) {
-    SSL_CTX_free(ctx);
-  }
+  discord_cleanup();
+  net_conn_close(conn);
   net_shutdown();
   return result;
 }

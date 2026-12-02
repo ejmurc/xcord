@@ -10,6 +10,43 @@ cmake --build --preset release
 
 The resulting executable will be available at `build/release/main`.
 
+## Commands
+
+`login`, `whoami`, `guilds`, `channels`, `purge`, `archive`, `wizard`,
+`logout`. Run `xcord <command> --help` for options.
+
+### Resumable jobs
+
+`purge`, `archive` and `wizard` stream results page by page and save their
+progress after every message in `~/.config/xcord/jobs/`. If a run stops for any
+reason (Ctrl+C, a closed terminal, a crash, a network outage, a revoked token),
+run the same command again and it continues from the last processed message.
+
+- Search pagination uses `min_id`/`max_id` cursors rather than `offset`, so
+  there is no result cap and deletions do not shift pages.
+- Relative filters such as `--older-than 30d` are converted to a fixed message
+  id when the job is created, so a resumed job keeps its original window.
+- `--state PATH` chooses the state file, `--restart` discards saved progress
+  for the job.
+- `archive` writes one full Discord message object per line (JSON Lines). Its
+  output file is cut back to the last committed byte on resume, so a crash
+  mid-write never leaves partial or duplicate lines.
+- `wizard` offers to resume an unfinished run when started again.
+
+### Connection handling
+
+The TLS connection is re-established automatically when it goes stale, is
+closed by the peer, or a request times out. Idempotent requests are retried
+with backoff, rate limits and search indexing delays are waited out, and Ctrl+C
+is honoured even while a request is in flight.
+
+Environment variables:
+
+- `XCORD_TIMEOUT_MS`: per-read inactivity timeout, default 60000.
+- `XCORD_RATE_DELAY_MS`, `XCORD_RATE_JITTER_MS`: spacing between requests.
+- `XCORD_BUILD_NUMBER`: client build number sent in the super properties
+  header.
+
 ## Development
 
 ### Build Instructions

@@ -54,7 +54,7 @@ static const char* channel_type_name(int type) {
   }
 }
 
-int cmd_channels(SSL* ssl, int argc, char** argv) {
+int cmd_channels(NetConn* conn, int argc, char** argv) {
   const char* guild_arg = NULL;
   bool dm = false;
   cag_option_context context;
@@ -90,16 +90,16 @@ int cmd_channels(SSL* ssl, int argc, char** argv) {
   char* guild_id = NULL;
   char* guild_name = NULL;
   if (dm) {
-    status = discord_get_dm_channels(ssl, token, &channels);
+    status = discord_get_dm_channels(conn, token, &channels);
   } else {
     ScopeStatus scope_status =
-        scope_resolve_guild(ssl, token, guild_arg, &guild_id, &guild_name);
+        scope_resolve_guild(conn, token, guild_arg, &guild_id, &guild_name);
     if (scope_status != SCOPE_OK) {
       sodium_memzero(token, strlen(token));
       free(token);
       return 1;
     }
-    status = discord_get_guild_channels(ssl, token, guild_id, &channels);
+    status = discord_get_guild_channels(conn, token, guild_id, &channels);
   }
   if (status != DISCORD_OK) {
     const char* msg = discord_last_error_message();

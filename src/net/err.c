@@ -29,11 +29,15 @@ const char* net_strerror(net_err_t err) {
     case NET_EREAD:
       return "ssl read failed";
     case NET_EHDRS:
-      return "response headers too large";
+      return "malformed or oversized response headers";
     case NET_ECLEN:
       return "no content-length in response";
     case NET_ETIMEOUT:
       return "timed out";
+    case NET_EINTR:
+      return "interrupted";
+    case NET_ETOOBIG:
+      return "response too large";
     default:
       return "unknown error";
   }

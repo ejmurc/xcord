@@ -1,4 +1,5 @@
-#pragma once
+#ifndef XCORD_COMMON_STRBUF_H_
+#define XCORD_COMMON_STRBUF_H_
 
 #include <stddef.h>
 
@@ -9,3 +10,5 @@ typedef struct {
 
 int strbuf_appendf(strbuf_t* buf, const char* fmt, ...);
 void strbuf_free(strbuf_t* buf);
+
+#endif

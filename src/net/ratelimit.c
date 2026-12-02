@@ -8,14 +8,10 @@
 
 #include "common/strutil.h"
 #include "common/timeutil.h"
-#if defined(_WIN32)
-#include <windows.h>
-#else
-#include <time.h>
-#endif
 
 #define DEFAULT_BASE_DELAY_MS 3000
 #define DEFAULT_BASE_JITTER_MS 2000
+#define LONG_WAIT_NOTICE_MS 5000
 
 static long base_delay_ms(void) {
   const char* env = getenv("XCORD_RATE_DELAY_MS");
@@ -58,21 +54,12 @@ static bucket_state_t* states = NULL;
 static size_t states_len = 0;
 static size_t states_cap = 0;
 
+static long long last_request_ms = 0;
+static long long global_block_until_ms = 0;
+
 static route_bucket_t* routes = NULL;
 static size_t routes_len = 0;
 static size_t routes_cap = 0;
-
-static long long now_ms(void) {
-#if defined(_WIN32)
-  return (long long)GetTickCount64();
-#else
-  struct timespec ts;
-  if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
-    return 0;
-  }
-  return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
-#endif
-}
 
 static long jitter_ms(long max_ms) {
   if (max_ms <= 0) {
@@ -237,22 +224,35 @@ static int record_bucket_for_route(const char* route, const char* bucket) {
 }
 
 void ratelimit_wait(const char* method, const char* path) {
-  char* route = normalize_route(method, path);
-  if (!route) {
-    sleep_ms(base_delay_ms() + jitter_ms((long)base_jitter_ms()));
-    return;
+  long long now = monotonic_ms();
+  long long wait = 0;
+  if (global_block_until_ms > now) {
+    wait = global_block_until_ms - now;
   }
-  const char* bucket = find_bucket_for_route(route);
-  const char* key = bucket ? bucket : route;
-  bucket_state_t* state = find_or_create_state(key);
-  if (state && state->remaining == 0) {
-    long long left = state->reset_at_ms - now_ms();
-    if (left > 0) {
-      sleep_ms((long)left + jitter_ms(150));
+  char* route = normalize_route(method, path);
+  if (route) {
+    const char* bucket = find_bucket_for_route(route);
+    bucket_state_t* state = find_or_create_state(bucket ? bucket : route);
+    if (state && state->remaining == 0 && state->reset_at_ms > now) {
+      long long left = state->reset_at_ms - now + jitter_ms(150);
+      if (left > wait) {
+        wait = left;
+      }
+    }
+    free(route);
+  }
+  if (last_request_ms > 0) {
+    long long gap = base_delay_ms() + jitter_ms(base_jitter_ms());
+    long long since = now - last_request_ms;
+    if (gap - since > wait) {
+      wait = gap - since;
     }
   }
-  free(route);
-  sleep_ms(base_delay_ms() + jitter_ms((long)base_jitter_ms()));
+  if (wait > LONG_WAIT_NOTICE_MS) {
+    fprintf(stderr, "rate limit: waiting %lld s\n", (wait + 999) / 1000);
+  }
+  sleep_ms((long)wait);
+  last_request_ms = monotonic_ms();
 }
 
 void ratelimit_update(const char* method, const char* path,
@@ -276,13 +276,16 @@ void ratelimit_update(const char* method, const char* path,
   if (resp->status == 429) {
     state->remaining = 0;
     long retry_ms = resp->retry_after_ms > 0 ? resp->retry_after_ms : 1000;
-    state->reset_at_ms = now_ms() + retry_ms;
+    state->reset_at_ms = monotonic_ms() + retry_ms;
+    if (resp->rl_global) {
+      global_block_until_ms = monotonic_ms() + retry_ms;
+    }
     return;
   }
   if (resp->rl_remaining >= 0) {
     state->remaining = resp->rl_remaining;
     long reset_ms = resp->rl_reset_ms > 0 ? resp->rl_reset_ms : 0;
-    state->reset_at_ms = now_ms() + reset_ms;
+    state->reset_at_ms = monotonic_ms() + reset_ms;
   }
 }
 
@@ -294,6 +297,8 @@ void ratelimit_cleanup(void) {
   states = NULL;
   states_len = 0;
   states_cap = 0;
+  last_request_ms = 0;
+  global_block_until_ms = 0;
   for (size_t i = 0; i < routes_len; i++) {
     free(routes[i].route);
     free(routes[i].bucket);

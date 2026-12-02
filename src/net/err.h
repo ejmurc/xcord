@@ -1,4 +1,5 @@
-#pragma once
+#ifndef XCORD_NET_ERR_H_
+#define XCORD_NET_ERR_H_
 
 typedef enum {
   NET_OK = 0,
@@ -16,8 +17,12 @@ typedef enum {
   NET_EHDRS,
   NET_ECLEN,
   NET_ETIMEOUT,
+  NET_EINTR,
+  NET_ETOOBIG,
 } net_err_t;
 
 extern _Thread_local net_err_t net_errno;
 
 const char* net_strerror(net_err_t err);
+
+#endif

@@ -1,7 +1,10 @@
-#pragma once
-#include <openssl/ssl.h>
+#ifndef XCORD_NET_HTTP_H_
+#define XCORD_NET_HTTP_H_
+
 #include <stdbool.h>
 #include <stddef.h>
+
+#include "ssl.h"
 
 typedef struct {
   const char* hostname;
@@ -20,7 +23,12 @@ typedef struct {
   long rl_remaining;
   long rl_reset_ms;
   char* bucket;
+  bool rl_global;
+  bool rl_shared;
   bool should_close;
 } http_response_t;
 
-int http_request(SSL* ssl, const http_request_t* req, http_response_t* resp);
+int http_request(NetConn* conn, const http_request_t* req,
+                 http_response_t* resp);
+
+#endif
