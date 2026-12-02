@@ -19,6 +19,7 @@
 #define ERROR_CODE_MFA_REQUIRED 60003
 #define ERROR_CODE_ANTI_ABUSE 10008
 #define ERROR_CODE_CLOUDFLARE 40333
+#define ERROR_CODE_THREAD_ARCHIVED 50083
 
 static const char* host = "discord.com";
 static const char* user_agent =
@@ -234,6 +235,9 @@ static DiscordStatus classify(const discord_resp_t* resp) {
   }
   if (status == 404) {
     return DISCORD_ERR_NOT_FOUND;
+  }
+  if (status == 400 && g_last_code == ERROR_CODE_THREAD_ARCHIVED) {
+    return DISCORD_ERR_THREAD_ARCHIVED;
   }
   if (status >= 500) {
     return DISCORD_ERR_SERVER;
@@ -914,6 +918,23 @@ DiscordStatus discord_delete_message(NetConn* conn, const char* token,
   discord_resp_t resp;
   DiscordStatus status =
       discord_request(conn, token, "DELETE", path, NULL, &resp);
+  free(path);
+  resp_free(&resp);
+  return status;
+}
+
+DiscordStatus discord_unarchive_thread(NetConn* conn, const char* token,
+                                       const char* thread_id) {
+  if (!conn || !token || !thread_id) {
+    return DISCORD_ERR_HTTP;
+  }
+  char* path = build_path("/api/v10/channels/%s", thread_id);
+  if (!path) {
+    return DISCORD_ERR_JSON;
+  }
+  discord_resp_t resp;
+  DiscordStatus status = discord_request(conn, token, "PATCH", path,
+                                         "{\"archived\":false}", &resp);
   free(path);
   resp_free(&resp);
   return status;

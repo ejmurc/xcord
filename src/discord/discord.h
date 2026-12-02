@@ -21,6 +21,7 @@ typedef enum {
   DISCORD_ERR_SERVER,
   DISCORD_ERR_CAPTCHA,
   DISCORD_ERR_INTERRUPTED,
+  DISCORD_ERR_THREAD_ARCHIVED,
 } DiscordStatus;
 
 typedef struct {
@@ -128,6 +129,9 @@ DiscordStatus discord_search_channel_messages(NetConn* conn, const char* token,
 DiscordStatus discord_delete_message(NetConn* conn, const char* token,
                                      const char* channel_id,
                                      const char* message_id);
+
+DiscordStatus discord_unarchive_thread(NetConn* conn, const char* token,
+                                       const char* thread_id);
 
 int discord_message_type_deletable(int type);
 

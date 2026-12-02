@@ -455,6 +455,7 @@ static Outcome delete_one(Runner* r, const DiscordMessage* m,
                           const char** note) {
   int transient = 0;
   int limited = 0;
+  bool reopened = false;
   *note = NULL;
   for (;;) {
     DiscordStatus status =
@@ -462,6 +463,20 @@ static Outcome delete_one(Runner* r, const DiscordMessage* m,
     switch (status) {
       case DISCORD_OK:
         return OUTCOME_DONE;
+      case DISCORD_ERR_THREAD_ARCHIVED:
+        if (!reopened) {
+          reopened = true;
+          DiscordStatus reopen =
+              discord_unarchive_thread(r->conn, r->token, m->channel_id);
+          if (reopen == DISCORD_OK) {
+            continue;
+          }
+          if (reopen == DISCORD_ERR_INTERRUPTED) {
+            return OUTCOME_INTERRUPTED;
+          }
+        }
+        *note = discord_last_error_message();
+        return OUTCOME_FAILED;
       case DISCORD_ERR_NOT_FOUND:
         *note = "already gone";
         return OUTCOME_DONE;
