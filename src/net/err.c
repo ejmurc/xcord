@@ -2,39 +2,39 @@
 
 _Thread_local net_err_t net_errno = NET_OK;
 
-const char *net_strerror(net_err_t err) {
-    switch (err) {
+const char* net_strerror(net_err_t err) {
+  switch (err) {
     case NET_OK:
-        return "ok";
+      return "ok";
     case NET_EARGS:
-        return "invalid arguments";
+      return "invalid arguments";
     case NET_ENOMEM:
-        return "out of memory";
+      return "out of memory";
     case NET_ESOCK:
-        return "socket creation failed";
+      return "socket creation failed";
     case NET_ERESOLVE:
-        return "hostname resolution failed";
+      return "hostname resolution failed";
     case NET_ECONNECT:
-        return "connection failed";
+      return "connection failed";
     case NET_ECTX:
-        return "ssl context creation failed";
+      return "ssl context creation failed";
     case NET_ESSL:
-        return "ssl object creation failed";
+      return "ssl object creation failed";
     case NET_EHANDSHAKE:
-        return "ssl handshake failed";
+      return "ssl handshake failed";
     case NET_EVERIFY:
-        return "ssl certificate verification failed";
+      return "ssl certificate verification failed";
     case NET_EWRITE:
-        return "ssl write failed";
+      return "ssl write failed";
     case NET_EREAD:
-        return "ssl read failed";
+      return "ssl read failed";
     case NET_EHDRS:
-        return "response headers too large";
+      return "response headers too large";
     case NET_ECLEN:
-        return "no content-length in response";
+      return "no content-length in response";
     case NET_ETIMEOUT:
-        return "timed out";
+      return "timed out";
     default:
-        return "unknown error";
-    }
+      return "unknown error";
+  }
 }
