@@ -33,6 +33,24 @@ run the same command again and it continues from the last processed message.
   mid-write never leaves partial or duplicate lines.
 - `wizard` offers to resume an unfinished run when started again.
 
+### Progress display
+
+On a terminal, `purge`, `archive` and `wizard` show a live view of the current
+target: a progress bar with throughput and ETA, running counters, and the most
+recent activity. The total is Discord's match estimate, so the bar and ETA can
+shift while a run progresses. Text from Discord is stripped of control
+characters before it is printed. When output is redirected, plain timestamped
+lines are written instead, with a progress summary every minute.
+
+### Safety
+
+- `wizard` only ever matches messages you authored. `purge` matches anyone's
+  messages unless narrowed with `--me` or `--author`, and only previews without
+  `--confirm`.
+- Deletion is permanent. The wizard asks for explicit confirmation first.
+- Pacing is intentionally slow to stay under rate limits. Press Ctrl+C to pause
+  at any time; run the same command again to resume.
+
 ### Connection handling
 
 The TLS connection is re-established automatically when it goes stale, is
@@ -46,6 +64,9 @@ Environment variables:
 - `XCORD_RATE_DELAY_MS`, `XCORD_RATE_JITTER_MS`: spacing between requests.
 - `XCORD_BUILD_NUMBER`: client build number sent in the super properties
   header.
+- `XCORD_LOG_LINES`: number of recent messages shown under the progress bar,
+  default 8, `0` hides them.
+- `NO_COLOR`: disable colored output.
 
 ## Development
 

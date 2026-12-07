@@ -173,7 +173,6 @@ int cmd_archive(NetConn* conn, int argc, char** argv) {
     free(token);
     return 1;
   }
-  printf("archiving, press Ctrl+C to pause\n");
   int exit_code = job_run(conn, token, job);
   job_free(job);
   sodium_memzero(token, strlen(token));

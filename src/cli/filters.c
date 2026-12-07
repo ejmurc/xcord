@@ -6,6 +6,7 @@
 #include <time.h>
 
 #include "scope.h"
+#include "ui.h"
 
 #define DISCORD_EPOCH_MS 1420070400000LL
 
@@ -130,8 +131,7 @@ bool filters_validate_authors(const char* csv) {
   bool ok = true;
   for (size_t i = 0; i < count && ok; i++) {
     if (!scope_is_snowflake(tokens[i])) {
-      fprintf(stderr, "--author must be a numeric user id (invalid: %s)\n",
-              tokens[i]);
+      ui_error("--author must be a numeric user id (invalid: %s)", tokens[i]);
       ok = false;
     }
   }
@@ -148,10 +148,10 @@ bool filters_validate_has(const char* csv) {
   bool ok = true;
   for (size_t i = 0; i < count && ok; i++) {
     if (!is_valid_has(tokens[i])) {
-      fprintf(stderr,
-              "--has must be one of image|sound|video|file|sticker|embed|link|"
-              "poll|snapshot, optionally prefixed with - (invalid: %s)\n",
-              tokens[i]);
+      ui_error(
+          "--has must be one of image|sound|video|file|sticker|embed|link|"
+          "poll|snapshot, optionally prefixed with - (invalid: %s)",
+          tokens[i]);
       ok = false;
     }
   }

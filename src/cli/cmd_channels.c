@@ -9,6 +9,7 @@
 #include "common/spinner.h"
 #include "discord/discord.h"
 #include "scope.h"
+#include "ui.h"
 
 static struct cag_option options[] = {
     {.identifier = 'g',
@@ -79,7 +80,7 @@ int cmd_channels(NetConn* conn, int argc, char** argv) {
     }
   }
   if (!dm && !guild_arg) {
-    fprintf(stderr, "specify --guild or --dm\n");
+    ui_error("specify --guild or --dm");
     return 1;
   }
   char* token = cli_load_token();
@@ -108,8 +109,8 @@ int cmd_channels(NetConn* conn, int argc, char** argv) {
   }
   if (status != DISCORD_OK) {
     const char* msg = discord_last_error_message();
-    fprintf(stderr, "failed to list channels: http %d%s%s\n",
-            discord_last_http_status(), msg ? ": " : "", msg ? msg : "");
+    ui_error("failed to list channels: http %d%s%s", discord_last_http_status(),
+             msg ? ": " : "", msg ? msg : "");
     free(guild_id);
     free(guild_name);
     sodium_memzero(token, strlen(token));

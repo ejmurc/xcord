@@ -6,6 +6,7 @@
 
 #include "cli.h"
 #include "discord/discord.h"
+#include "ui.h"
 
 static struct cag_option options[] = {{.identifier = 'h',
                                        .access_letters = "h",
@@ -38,7 +39,7 @@ int cmd_whoami(NetConn* conn, int argc, char** argv) {
   sodium_memzero(token, strlen(token));
   free(token);
   if (status != DISCORD_OK) {
-    fprintf(stderr, "whoami failed\n");
+    ui_error("whoami failed");
     return 1;
   }
   printf("%s (%s)\n", username ? username : "(unknown)",

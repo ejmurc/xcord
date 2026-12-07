@@ -21,6 +21,7 @@ static void restore_terminal(int sig) {
 #endif
 
 #define DEFAULT_ROWS 24
+#define DEFAULT_COLS 80
 
 int rawterm_enable(bool disable_line_buffering) {
 #if defined(_WIN32)
@@ -77,6 +78,22 @@ int rawterm_rows(void) {
 #endif
 }
 
+int rawterm_cols(void) {
+#if defined(_WIN32)
+  CONSOLE_SCREEN_BUFFER_INFO info;
+  if (GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &info)) {
+    return info.srWindow.Right - info.srWindow.Left + 1;
+  }
+  return DEFAULT_COLS;
+#else
+  struct winsize ws;
+  if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0) {
+    return (int)ws.ws_col;
+  }
+  return DEFAULT_COLS;
+#endif
+}
+
 void rawterm_flush_input(void) {
   if (!stdin_is_tty()) {
     return;
@@ -101,5 +118,13 @@ bool stdout_is_tty(void) {
   return _isatty(_fileno(stdout)) != 0;
 #else
   return isatty(fileno(stdout)) != 0;
+#endif
+}
+
+bool stderr_is_tty(void) {
+#if defined(_WIN32)
+  return _isatty(_fileno(stderr)) != 0;
+#else
+  return isatty(fileno(stderr)) != 0;
 #endif
 }

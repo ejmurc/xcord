@@ -57,6 +57,7 @@ add_library(common
   src/common/fsutil.c
   src/common/rawterm.c
   src/common/spinner.c
+  src/common/log.c
   src/common/interrupt.c
 )
 target_include_directories(common PUBLIC src/)
@@ -88,6 +89,8 @@ add_executable(main
   src/cli/scope.c
   src/cli/filters.c
   src/cli/select.c
+  src/cli/progress.c
+  src/cli/ui.c
   src/cli/job.c
   src/cli/jobargs.c
   src/cli/cmd_login.c

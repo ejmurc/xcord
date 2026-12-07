@@ -8,6 +8,7 @@
 #include "common/tty.h"
 #include "credentials/credentials.h"
 #include "discord/discord.h"
+#include "ui.h"
 
 #define XCORD_APP_NAME "xcord"
 
@@ -97,9 +98,8 @@ static const char* choose_mfa_method(const DiscordLoginResult* result) {
 
 static void report_failure(const char* what) {
   const char* msg = discord_last_error_message();
-  fprintf(stderr, "%s: http %d, code %d%s%s\n", what,
-          discord_last_http_status(), discord_last_error_code(),
-          msg ? ", " : "", msg ? msg : "");
+  ui_error("%s: http %d, code %d%s%s", what, discord_last_http_status(),
+           discord_last_error_code(), msg ? ", " : "", msg ? msg : "");
 }
 
 int cmd_login(NetConn* conn, int argc, char** argv) {
@@ -124,13 +124,13 @@ int cmd_login(NetConn* conn, int argc, char** argv) {
   free(fingerprint);
   char* email = prompt_line("email: ");
   if (!email) {
-    fprintf(stderr, "failed to read email\n");
+    ui_error("failed to read email");
     return 1;
   }
   printf("password: ");
   char* password = get_password();
   if (!password) {
-    fprintf(stderr, "failed to read password\n");
+    ui_error("failed to read password");
     free(email);
     return 1;
   }
@@ -142,11 +142,11 @@ int cmd_login(NetConn* conn, int argc, char** argv) {
   if (status == DISCORD_ERR_MFA_REQUIRED) {
     const char* method = choose_mfa_method(&login_result);
     if (!method) {
-      fprintf(stderr, login_result.mfa_webauthn_available
-                          ? "this account only offers security keys, which "
-                            "xcord does not support\n"
-                          : "account requires mfa but no supported method was "
-                            "reported\n");
+      ui_error("%s", login_result.mfa_webauthn_available
+                         ? "this account only offers security keys, which "
+                           "xcord does not support"
+                         : "account requires mfa but no supported method was "
+                           "reported");
       discord_login_result_free(&login_result);
       return 1;
     }
@@ -170,7 +170,7 @@ int cmd_login(NetConn* conn, int argc, char** argv) {
       free(label);
     }
     if (!code) {
-      fprintf(stderr, "failed to read mfa code\n");
+      ui_error("failed to read mfa code");
       discord_login_result_free(&login_result);
       return 1;
     }
@@ -191,14 +191,14 @@ int cmd_login(NetConn* conn, int argc, char** argv) {
   printf("passphrase: ");
   char* passphrase = get_password();
   if (!passphrase) {
-    fprintf(stderr, "failed to read passphrase\n");
+    ui_error("failed to read passphrase");
     discord_login_result_free(&login_result);
     return 1;
   }
   printf("confirm passphrase: ");
   char* confirm = get_password();
   if (!confirm) {
-    fprintf(stderr, "failed to read passphrase\n");
+    ui_error("failed to read passphrase");
     sodium_memzero(passphrase, strlen(passphrase));
     free(passphrase);
     discord_login_result_free(&login_result);
@@ -208,7 +208,7 @@ int cmd_login(NetConn* conn, int argc, char** argv) {
   sodium_memzero(confirm, strlen(confirm));
   free(confirm);
   if (mismatch) {
-    fprintf(stderr, "passphrases did not match\n");
+    ui_error("passphrases did not match");
     sodium_memzero(passphrase, strlen(passphrase));
     free(passphrase);
     discord_login_result_free(&login_result);
@@ -221,7 +221,7 @@ int cmd_login(NetConn* conn, int argc, char** argv) {
   free(passphrase);
   free(filepath);
   if (save_status != 0) {
-    fprintf(stderr, "failed to save credentials\n");
+    ui_error("failed to save credentials");
     discord_login_result_free(&login_result);
     return 1;
   }

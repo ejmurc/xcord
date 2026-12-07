@@ -7,6 +7,7 @@
 #include "cli.h"
 #include "common/spinner.h"
 #include "discord/discord.h"
+#include "ui.h"
 
 static struct cag_option options[] = {{.identifier = 'h',
                                        .access_letters = "h",
@@ -39,7 +40,7 @@ int cmd_guilds(NetConn* conn, int argc, char** argv) {
   sodium_memzero(token, strlen(token));
   free(token);
   if (status != DISCORD_OK) {
-    fprintf(stderr, "failed to list guilds\n");
+    ui_error("failed to list guilds");
     return 1;
   }
   for (size_t i = 0; i < guilds.count; i++) {

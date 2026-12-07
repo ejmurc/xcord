@@ -10,12 +10,15 @@
 
 #include "common/fsutil.h"
 #include "common/interrupt.h"
+#include "common/log.h"
 #include "common/rawterm.h"
 #include "common/strutil.h"
 #include "common/timeutil.h"
 #include "credentials/credentials.h"
 #include "discord/discord.h"
 #include "filters.h"
+#include "progress.h"
+#include "ui.h"
 
 #define XCORD_APP_NAME "xcord"
 #define STATE_VERSION 1
@@ -26,6 +29,7 @@
 #define DEFAULT_INDEX_WAIT_MS 5000
 #define MAX_BACKOFF_MS 60000
 #define EMPTY_PAGE_RECHECKS 2
+#define PREVIEW_COLS 60
 
 typedef enum {
   OUTCOME_DONE,
@@ -48,7 +52,9 @@ typedef struct {
   const char* token;
   Job* job;
   FILE* out;
-  bool color;
+  Progress progress;
+  long target_done;
+  long target_expected;
   int consecutive_failures;
   char fatal_message[256];
 } Runner;
@@ -299,19 +305,28 @@ static void totals(const Job* job, long* deleted, long* archived, long* skipped,
   }
 }
 
-void job_print_progress(const Job* job) {
+void job_print_progress(const Job* job, const char* verb) {
   long deleted, archived, skipped, failed;
   totals(job, &deleted, &archived, &skipped, &failed);
   size_t remaining, total;
   job_remaining(job, &remaining, &total);
+  char handled[32];
+  char skipped_text[32];
+  char failed_text[32];
+  ui_format_count(job->kind == JOB_PURGE ? deleted : archived, handled,
+                  sizeof(handled));
+  ui_format_count(skipped, skipped_text, sizeof(skipped_text));
+  ui_format_count(failed, failed_text, sizeof(failed_text));
   if (job->kind == JOB_PURGE) {
-    printf(
-        "%zu of %zu target(s) remaining, %ld deleted, %ld skipped, %ld "
-        "failed\n",
-        remaining, total, deleted, skipped, failed);
+    ui_status(
+        UI_TONE_INFO,
+        "%s: %zu of %zu target%s left (%s deleted, %s skipped, %s failed)",
+        verb, remaining, total, total == 1 ? "" : "s", handled, skipped_text,
+        failed_text);
   } else {
-    printf("%zu of %zu target(s) remaining, %ld archived, %ld skipped\n",
-           remaining, total, archived, skipped);
+    ui_status(UI_TONE_INFO,
+              "%s: %zu of %zu target%s left (%s archived, %s skipped)", verb,
+              remaining, total, total == 1 ? "" : "s", handled, skipped_text);
   }
 }
 
@@ -328,27 +343,38 @@ static const char* target_label(const JobTarget* t) {
   return t->guild_id ? t->guild_id : "(unknown)";
 }
 
-static void log_line(const Runner* r, const char* fmt, ...) {
-  time_t now = time(NULL);
-  struct tm tm_buf;
-#if defined(_WIN32)
-  localtime_s(&tm_buf, &now);
-#else
-  localtime_r(&now, &tm_buf);
-#endif
-  char stamp[16];
-  strftime(stamp, sizeof(stamp), "%H:%M:%S", &tm_buf);
-  if (r->color) {
-    printf("\x1b[90m[%s]\x1b[0m ", stamp);
-  } else {
-    printf("[%s] ", stamp);
-  }
+static void log_line(Runner* r, LogLevel level, const char* fmt, ...) {
+  char message[PROGRESS_LINE_CAP];
   va_list args;
   va_start(args, fmt);
-  vprintf(fmt, args);
+  vsnprintf(message, sizeof(message), fmt, args);
   va_end(args);
-  printf("\n");
-  fflush(stdout);
+  progress_log(&r->progress, level, "%s", message);
+}
+
+static void log_item(Runner* r, LogLevel level, const char* meta,
+                     const char* fmt, ...) {
+  char message[PROGRESS_LINE_CAP];
+  va_list args;
+  va_start(args, fmt);
+  vsnprintf(message, sizeof(message), fmt, args);
+  va_end(args);
+  progress_log_item(&r->progress, level, meta, "%s", message);
+}
+
+static void message_date(const DiscordMessage* m, char* buf, size_t cap) {
+  const char* ts = m->timestamp;
+  bool valid = ts && strlen(ts) >= 10 && ts[4] == '-' && ts[7] == '-';
+  if (!valid || cap < 11) {
+    snprintf(buf, cap, "%s", "");
+    return;
+  }
+  memcpy(buf, ts, 10);
+  buf[10] = '\0';
+}
+
+static void progress_sink(LogLevel level, const char* message, void* context) {
+  progress_log((Progress*)context, level, "%s", message);
 }
 
 static void backoff(int attempt) {
@@ -397,8 +423,8 @@ static DiscordStatus fetch_page(Runner* r, const JobTarget* t,
       }
       long wait = retry_ms > 0 ? retry_ms : DEFAULT_INDEX_WAIT_MS;
       if (indexing == 1 || indexing % 6 == 0) {
-        log_line(r, "waiting for discord to index %s (%ld s)", target_label(t),
-                 wait / 1000);
+        log_line(r, LOG_WARN, "waiting for discord to index %s (%ld s)",
+                 target_label(t), wait / 1000);
       }
       sleep_ms(wait);
       continue;
@@ -413,7 +439,7 @@ static DiscordStatus fetch_page(Runner* r, const JobTarget* t,
       if (++transient > MAX_TRANSIENT_RETRIES) {
         break;
       }
-      log_line(r, "search failed (%s), retrying",
+      log_line(r, LOG_WARN, "search failed (%s), retrying",
                discord_last_error_message() ? discord_last_error_message()
                                             : "transient error");
       backoff(transient);
@@ -530,12 +556,16 @@ static bool archive_one(Runner* r, const DiscordMessage* m) {
 }
 
 static void preview_text(const DiscordMessage* m, char* buf, size_t cap) {
-  size_t o = 0;
-  const char* src = m->content ? m->content : "";
-  for (size_t i = 0; src[i] && o + 1 < cap && o < 60; i++) {
-    buf[o++] = (src[i] == '\n' || src[i] == '\r') ? ' ' : src[i];
-  }
-  buf[o] = '\0';
+  str_display_copy(buf, cap, m->content, PREVIEW_COLS, NULL);
+}
+
+static void item_done(Runner* r, bool force) {
+  long deleted, archived, skipped, failed;
+  totals(r->job, &deleted, &archived, &skipped, &failed);
+  r->target_done++;
+  progress_update(&r->progress, r->target_done,
+                  r->job->kind == JOB_PURGE ? deleted : archived, skipped,
+                  failed, force);
 }
 
 static TargetResult run_target(Runner* r, JobTarget* t) {
@@ -549,6 +579,7 @@ static TargetResult run_target(Runner* r, JobTarget* t) {
     if (job->limit > 0 && job->processed >= job->limit) {
       return TARGET_LIMIT;
     }
+    progress_flush(&r->progress);
     DiscordMessageList page;
     DiscordStatus status = fetch_page(r, t, &page);
     if (status == DISCORD_ERR_INTERRUPTED) {
@@ -581,9 +612,19 @@ static TargetResult run_target(Runner* r, JobTarget* t) {
       return TARGET_FINISHED;
     }
     empty_rechecks = 0;
+    long matches = page.total_results > 0 ? (long)page.total_results : 0;
+    if ((long)page.count > matches) {
+      matches = (long)page.count;
+    }
+    if (job->limit > 0) {
+      long allowance = job->limit - job->processed;
+      matches = matches < allowance ? matches : (allowance > 0 ? allowance : 0);
+    }
+    r->target_expected = r->target_done + matches;
+    progress_set_expected(&r->progress, r->target_expected);
     if (!announced) {
-      log_line(r, "%s: discord reports about %d match(es)", target_label(t),
-               page.total_results);
+      log_line(r, LOG_INFO, "%s: discord reports about %d match(es)",
+               target_label(t), page.total_results);
       announced = true;
     }
     qsort(page.items, page.count, sizeof(DiscordMessage),
@@ -602,6 +643,8 @@ static TargetResult run_target(Runner* r, JobTarget* t) {
       }
       char preview[72];
       preview_text(m, preview, sizeof(preview));
+      char date[16];
+      message_date(m, date, sizeof(date));
       if (!author_allowed(job, m) ||
           (job->kind == JOB_PURGE &&
            !discord_message_type_deletable(m->type))) {
@@ -609,6 +652,7 @@ static TargetResult run_target(Runner* r, JobTarget* t) {
         t->processed++;
         job->processed++;
         advance_cursor(job, t, m->id);
+        item_done(r, false);
         continue;
       }
       if (job->kind == JOB_PURGE) {
@@ -625,13 +669,14 @@ static TargetResult run_target(Runner* r, JobTarget* t) {
         if (outcome == OUTCOME_DONE) {
           r->consecutive_failures = 0;
           t->deleted++;
-          log_line(r, "deleted %s/%s%s%s \"%s\" (%ld deleted, %ld failed)",
-                   m->channel_id ? m->channel_id : "?", m->id, note ? " " : "",
-                   note ? note : "", preview, t->deleted, t->failed);
+          log_item(r, LOG_OK, date, "%s%s%s%s",
+                   *preview ? preview : "(no text)", note ? "  (" : "",
+                   note ? note : "", note ? ")" : "");
         } else {
           t->failed++;
-          log_line(r, "failed %s/%s: %s", m->channel_id ? m->channel_id : "?",
-                   m->id, note ? note : "unknown error");
+          log_item(r, LOG_ERROR, date, "%s  (%s/%s)",
+                   note ? note : "unknown error",
+                   m->channel_id ? m->channel_id : "?", m->id);
           if (++r->consecutive_failures >= MAX_CONSECUTIVE_FAILURES) {
             snprintf(r->fatal_message, sizeof(r->fatal_message),
                      "%d consecutive failures, stopping to avoid invalid "
@@ -641,6 +686,7 @@ static TargetResult run_target(Runner* r, JobTarget* t) {
             advance_cursor(job, t, m->id);
             t->processed++;
             job->processed++;
+            item_done(r, true);
             break;
           }
         }
@@ -652,12 +698,12 @@ static TargetResult run_target(Runner* r, JobTarget* t) {
           break;
         }
         t->archived++;
-        log_line(r, "archived %s/%s (%ld archived)",
-                 m->channel_id ? m->channel_id : "?", m->id, t->archived);
+        log_item(r, LOG_OK, date, "%s", *preview ? preview : "(no text)");
       }
       t->processed++;
       job->processed++;
       advance_cursor(job, t, m->id);
+      item_done(r, true);
       if (!job_save(job)) {
         snprintf(r->fatal_message, sizeof(r->fatal_message),
                  "failed to save job state to %s", job->path);
@@ -679,29 +725,28 @@ static bool prepare_output(Runner* r) {
     return true;
   }
   if (!job->out_path) {
-    fprintf(stderr, "archive job has no output path\n");
+    ui_error("archive job has no output path");
     return false;
   }
   if (file_exists(job->out_path)) {
     long long size = fs_file_size(job->out_path);
     if (size < job->out_bytes) {
-      fprintf(stderr, "%s is shorter than recorded in the job state\n",
-              job->out_path);
+      ui_error("%s is shorter than recorded in the job state", job->out_path);
       return false;
     }
     if (size > job->out_bytes &&
         fs_truncate(job->out_path, job->out_bytes) != 0) {
-      fprintf(stderr, "failed to truncate %s\n", job->out_path);
+      ui_error("failed to truncate %s", job->out_path);
       return false;
     }
   } else if (job->out_bytes > 0) {
-    fprintf(stderr, "%s is missing but the job state expects %lld bytes\n",
-            job->out_path, job->out_bytes);
+    ui_error("%s is missing but the job state expects %lld bytes",
+             job->out_path, job->out_bytes);
     return false;
   }
   r->out = fopen(job->out_path, "ab");
   if (!r->out) {
-    fprintf(stderr, "failed to open %s for writing\n", job->out_path);
+    ui_error("failed to open %s for writing", job->out_path);
     return false;
   }
   return true;
@@ -713,12 +758,14 @@ int job_run(NetConn* conn, const char* token, Job* job) {
   runner.conn = conn;
   runner.token = token;
   runner.job = job;
-  runner.color = stdout_is_tty();
+  progress_init(&runner.progress,
+                job->kind == JOB_PURGE ? "purging" : "archiving",
+                job->kind == JOB_PURGE ? "deleted" : "archived");
   if (!prepare_output(&runner)) {
     return JOB_EXIT_ERROR;
   }
   if (!job_save(job)) {
-    fprintf(stderr, "failed to save job state to %s\n", job->path);
+    ui_error("failed to save job state to %s", job->path);
     if (runner.out) {
       fclose(runner.out);
     }
@@ -726,14 +773,22 @@ int job_run(NetConn* conn, const char* token, Job* job) {
   }
   int exit_code = JOB_EXIT_OK;
   bool stopped_early = false;
+  log_set_sink(progress_sink, &runner.progress);
   for (size_t i = 0; i < job->target_count && !stopped_early; i++) {
     JobTarget* t = &job->targets[i];
     if (t->done) {
       continue;
     }
-    printf("[%zu/%zu] %s%s%s\n", i + 1, job->target_count,
-           t->guild_name ? t->guild_name : "", t->guild_name ? "/" : "",
-           target_label(t));
+    char label[PROGRESS_LINE_CAP];
+    const char* tlabel = target_label(t);
+    if (t->guild_name && strcmp(t->guild_name, tlabel) != 0) {
+      snprintf(label, sizeof(label), "%s / %s", t->guild_name, tlabel);
+    } else {
+      snprintf(label, sizeof(label), "%s", tlabel);
+    }
+    runner.target_done = 0;
+    runner.target_expected = 0;
+    progress_begin_target(&runner.progress, i + 1, job->target_count, label);
     TargetResult result = run_target(&runner, t);
     job_save(job);
     switch (result) {
@@ -744,12 +799,12 @@ int job_run(NetConn* conn, const char* token, Job* job) {
         job->finished = true;
         break;
       case TARGET_ERROR:
-        fprintf(stderr, "skipping %s: %s\n", target_label(t),
-                t->error ? t->error : "error");
+        log_line(&runner, LOG_ERROR, "skipping %s: %s", target_label(t),
+                 t->error ? t->error : "error");
         exit_code = JOB_EXIT_ERROR;
         break;
       case TARGET_FATAL:
-        fprintf(stderr, "stopped: %s\n", runner.fatal_message);
+        log_line(&runner, LOG_ERROR, "stopped: %s", runner.fatal_message);
         exit_code = JOB_EXIT_ERROR;
         stopped_early = true;
         break;
@@ -759,6 +814,9 @@ int job_run(NetConn* conn, const char* token, Job* job) {
         break;
     }
   }
+  progress_finish(&runner.progress);
+  log_set_sink(NULL, NULL);
+  long long elapsed_ms = progress_elapsed_ms(&runner.progress);
   if (runner.out) {
     fclose(runner.out);
   }
@@ -770,17 +828,31 @@ int job_run(NetConn* conn, const char* token, Job* job) {
   job_save(job);
   long deleted, archived, skipped, failed;
   totals(job, &deleted, &archived, &skipped, &failed);
+  char handled[32];
+  char skipped_text[32];
+  char failed_text[32];
+  char elapsed[32];
+  ui_format_count(job->kind == JOB_PURGE ? deleted : archived, handled,
+                  sizeof(handled));
+  ui_format_count(skipped, skipped_text, sizeof(skipped_text));
+  ui_format_count(failed, failed_text, sizeof(failed_text));
+  ui_format_duration(elapsed_ms / 1000, elapsed, sizeof(elapsed));
+  const char* verb = job->finished                       ? "finished"
+                     : exit_code == JOB_EXIT_INTERRUPTED ? "paused"
+                                                         : "stopped";
+  UiTone tone = job->finished                       ? UI_TONE_OK
+                : exit_code == JOB_EXIT_INTERRUPTED ? UI_TONE_WARN
+                                                    : UI_TONE_ERROR;
   if (job->kind == JOB_PURGE) {
-    printf("%s: %ld deleted, %ld skipped, %ld failed\n",
-           job->finished ? "done" : "paused", deleted, skipped, failed);
+    ui_status(tone, "%s: %s deleted, %s skipped, %s failed in %s", verb,
+              handled, skipped_text, failed_text, elapsed);
   } else {
-    printf("%s: %ld archived, %ld skipped -> %s\n",
-           job->finished ? "done" : "paused", archived, skipped,
-           job->out_path ? job->out_path : "?");
+    ui_status(tone, "%s: %s archived, %s skipped in %s, saved to %s", verb,
+              handled, skipped_text, elapsed,
+              job->out_path ? job->out_path : "?");
   }
   if (!job->finished) {
-    printf("progress saved to %s, re-run the same command to resume\n",
-           job->path);
+    ui_hint("progress saved, run the same command again to resume");
   }
   return exit_code;
 }
@@ -792,7 +864,6 @@ int job_preview(NetConn* conn, const char* token, const Job* job,
   runner.conn = conn;
   runner.token = token;
   runner.job = (Job*)job;
-  runner.color = stdout_is_tty();
   long total = 0;
   int exit_code = JOB_EXIT_OK;
   for (size_t i = 0; i < job->target_count; i++) {
@@ -807,20 +878,23 @@ int job_preview(NetConn* conn, const char* token, const Job* job,
     }
     if (status != DISCORD_OK) {
       const char* msg = discord_last_error_message();
-      fprintf(stderr, "search failed for %s: http %d%s%s\n", target_label(t),
-              discord_last_http_status(), msg ? ": " : "", msg ? msg : "");
+      ui_error("search failed for %s: http %d%s%s", target_label(t),
+               discord_last_http_status(), msg ? ": " : "", msg ? msg : "");
       exit_code = JOB_EXIT_ERROR;
       continue;
     }
-    printf("%s: about %d match(es) (discord estimate)\n", target_label(t),
-           page.total_results);
+    char found[32];
+    ui_format_count(page.total_results, found, sizeof(found));
+    ui_status(page.total_results > 0 ? UI_TONE_INFO : UI_TONE_DIM,
+              "%s: about %s message%s", target_label(t), found,
+              page.total_results == 1 ? "" : "s");
     total += page.total_results;
     for (size_t k = 0; k < page.count && k < sample_lines; k++) {
       char preview[72];
       preview_text(&page.items[k], preview, sizeof(preview));
-      printf("  [%s] %s: %s\n",
-             page.items[k].timestamp ? page.items[k].timestamp : "?",
-             page.items[k].author_id ? page.items[k].author_id : "?", preview);
+      char date[16];
+      message_date(&page.items[k], date, sizeof(date));
+      ui_sample(date, "%s", *preview ? preview : "(no text)");
     }
     discord_message_list_free(&page);
   }

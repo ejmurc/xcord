@@ -8,6 +8,7 @@
 #include "common/fsutil.h"
 #include "common/tty.h"
 #include "credentials/credentials.h"
+#include "ui.h"
 
 #define XCORD_APP_NAME "xcord"
 
@@ -23,18 +24,18 @@ int cli_credentials_exist(void) {
 
 char* cli_load_token(void) {
   if (!cli_credentials_exist()) {
-    fprintf(stderr, "not logged in, run `xcord login`\n");
+    ui_error("not logged in, run `xcord login`");
     return NULL;
   }
   char* filepath = get_credentials_filepath(XCORD_APP_NAME);
   if (!filepath) {
-    fprintf(stderr, "could not resolve credentials path\n");
+    ui_error("could not resolve credentials path");
     return NULL;
   }
   printf("passphrase: ");
   char* passphrase = get_password();
   if (!passphrase) {
-    fprintf(stderr, "failed to read passphrase\n");
+    ui_error("failed to read passphrase");
     free(filepath);
     return NULL;
   }
@@ -43,7 +44,7 @@ char* cli_load_token(void) {
   free(passphrase);
   free(filepath);
   if (!token) {
-    fprintf(stderr, "incorrect passphrase or corrupted credentials\n");
+    ui_error("incorrect passphrase or corrupted credentials");
     return NULL;
   }
   return token;

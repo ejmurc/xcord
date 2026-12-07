@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "common/log.h"
 #include "common/strutil.h"
 #include "common/timeutil.h"
 
@@ -249,7 +250,7 @@ void ratelimit_wait(const char* method, const char* path) {
     }
   }
   if (wait > LONG_WAIT_NOTICE_MS) {
-    fprintf(stderr, "rate limit: waiting %lld s\n", (wait + 999) / 1000);
+    log_write(LOG_WARN, "rate limit: waiting %lld s", (wait + 999) / 1000);
   }
   sleep_ms((long)wait);
   last_request_ms = monotonic_ms();

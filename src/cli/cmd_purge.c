@@ -9,6 +9,7 @@
 #include "discord/discord.h"
 #include "job.h"
 #include "jobargs.h"
+#include "ui.h"
 
 static struct cag_option options[] = {
     {.identifier = 'g',
@@ -148,7 +149,10 @@ int cmd_purge(NetConn* conn, int argc, char** argv) {
             "narrow by sender.\n");
         printf(
             "Progress is saved after every message. If the run stops for any "
-            "reason, re-run the same command to resume where it left off.\n\n");
+            "reason, re-run the same command to resume where it left off.\n");
+        printf(
+            "Pacing is intentionally slow; tune it with XCORD_RATE_DELAY_MS "
+            "and XCORD_RATE_JITTER_MS. Press Ctrl+C to pause.\n\n");
         cag_option_print(options, CAG_ARRAY_SIZE(options), stdout);
         return 0;
       case '?':
@@ -169,11 +173,9 @@ int cmd_purge(NetConn* conn, int argc, char** argv) {
   int exit_code;
   if (!confirm) {
     exit_code = job_preview(conn, token, job, 5, NULL);
-    printf("dry run: re-run with --confirm to delete these messages\n");
+    ui_status(UI_TONE_WARN,
+              "dry run, re-run with --confirm to delete these messages");
   } else {
-    printf(
-        "starting deletion, pace is intentionally slow (tune with "
-        "XCORD_RATE_DELAY_MS/XCORD_RATE_JITTER_MS), press Ctrl+C to pause\n");
     exit_code = job_run(conn, token, job);
   }
   job_free(job);

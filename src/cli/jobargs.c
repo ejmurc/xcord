@@ -10,6 +10,7 @@
 #include "discord/discord.h"
 #include "filters.h"
 #include "scope.h"
+#include "ui.h"
 
 static const char* or_empty(const char* s) { return s ? s : ""; }
 
@@ -56,7 +57,7 @@ static char* default_out_path(void) {
 static bool apply_filters(Job* job, NetConn* conn, const char* token,
                           const JobArgs* a) {
   if (a->author && a->me) {
-    fprintf(stderr, "--author and --me cannot be used together\n");
+    ui_error("--author and --me cannot be used together");
     return false;
   }
   if (a->author) {
@@ -74,7 +75,7 @@ static bool apply_filters(Job* job, NetConn* conn, const char* token,
         discord_get_current_user(conn, token, &self_id, &self_username);
     free(self_username);
     if (status != DISCORD_OK || !self_id) {
-      fprintf(stderr, "failed to determine your own user id for --me\n");
+      ui_error("failed to determine your own user id for --me");
       free(self_id);
       return false;
     }
@@ -92,9 +93,8 @@ static bool apply_filters(Job* job, NetConn* conn, const char* token,
   if (a->older_than) {
     long long ms;
     if (!filters_parse_duration_ms(a->older_than, &ms)) {
-      fprintf(stderr,
-              "invalid duration for --older-than: %s (try 30d, 12h, 90m)\n",
-              a->older_than);
+      ui_error("invalid duration for --older-than: %s (try 30d, 12h, 90m)",
+               a->older_than);
       return false;
     }
     char* id = filters_snowflake_ago(ms);
@@ -107,8 +107,8 @@ static bool apply_filters(Job* job, NetConn* conn, const char* token,
   if (a->newer_than) {
     long long ms;
     if (!filters_parse_duration_ms(a->newer_than, &ms)) {
-      fprintf(stderr, "invalid duration for --newer-than: %s (try 7d, 24h)\n",
-              a->newer_than);
+      ui_error("invalid duration for --newer-than: %s (try 7d, 24h)",
+               a->newer_than);
       return false;
     }
     char* id = filters_snowflake_ago(ms);
@@ -132,7 +132,7 @@ Job* jobargs_prepare(NetConn* conn, const char* token, JobKind kind,
     free(key);
   }
   if (!path) {
-    fprintf(stderr, "could not resolve the job state path\n");
+    ui_error("could not resolve the job state path");
     return NULL;
   }
   if (args->restart && file_exists(path)) {
@@ -141,9 +141,8 @@ Job* jobargs_prepare(NetConn* conn, const char* token, JobKind kind,
   if (file_exists(path)) {
     Job* existing = job_load(path);
     if (existing && !existing->finished) {
-      printf("resuming saved job %s\n", path);
-      job_print_progress(existing);
-      printf("pass --restart to discard it and start over\n");
+      job_print_progress(existing, "resuming saved run");
+      ui_hint("use --restart to discard it and start over");
       free(path);
       return existing;
     }
@@ -174,12 +173,12 @@ Job* jobargs_prepare(NetConn* conn, const char* token, JobKind kind,
     char* generated = args->out_path ? NULL : default_out_path();
     const char* out = args->out_path ? args->out_path : generated;
     if (!out) {
-      fprintf(stderr, "failed to generate a default output path\n");
+      ui_error("failed to generate a default output path");
       job_free(job);
       return NULL;
     }
     if (!args->force && file_exists(out)) {
-      fprintf(stderr, "%s already exists, pass --force to overwrite\n", out);
+      ui_error("%s already exists, pass --force to overwrite", out);
       free(generated);
       job_free(job);
       return NULL;

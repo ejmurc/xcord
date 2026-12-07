@@ -15,6 +15,7 @@
 #include "filters.h"
 #include "job.h"
 #include "select.h"
+#include "ui.h"
 
 #define XCORD_APP_NAME "xcord"
 #define WIZARD_STATE_NAME "wizard.json"
@@ -70,11 +71,11 @@ static SelectResult select_guild_targets(NetConn* conn, const char* token,
   DiscordStatus guild_status = discord_get_guilds(conn, token, &guilds);
   spinner_stop();
   if (guild_status != DISCORD_OK) {
-    fprintf(stderr, "failed to list guilds\n");
+    ui_error("failed to list guilds");
     return SELECT_ERROR;
   }
   if (guilds.count == 0) {
-    printf("you're not in any guilds\n");
+    ui_status(UI_TONE_DIM, "you are not in any guilds");
     discord_guild_list_free(&guilds);
     return SELECT_OK;
   }
@@ -106,8 +107,9 @@ static SelectResult select_guild_targets(NetConn* conn, const char* token,
         discord_get_guild_channels(conn, token, guilds.items[g].id, &channels);
     spinner_stop();
     if (channel_status != DISCORD_OK) {
-      printf("failed to list channels in %s, using the whole server\n",
-             guild_label);
+      ui_status(UI_TONE_WARN,
+                "could not list channels in %s, using the whole server",
+                guild_label);
       memset(&channels, 0, sizeof(channels));
     }
     size_t eligible = 0;
@@ -178,11 +180,11 @@ static SelectResult select_dm_targets(NetConn* conn, const char* token,
   DiscordStatus dm_status = discord_get_dm_channels(conn, token, &dms);
   spinner_stop();
   if (dm_status != DISCORD_OK) {
-    printf("failed to list DMs, skipping\n");
+    ui_status(UI_TONE_WARN, "could not list DMs, skipping them");
     return SELECT_OK;
   }
   if (dms.count == 0) {
-    printf("no DM channels found\n");
+    ui_status(UI_TONE_DIM, "no DM channels found");
     discord_channel_list_free(&dms);
     return SELECT_OK;
   }
@@ -236,8 +238,7 @@ static Job* try_resume(const char* state_path) {
     fs_remove(state_path);
     return NULL;
   }
-  printf("found an unfinished wizard run: ");
-  job_print_progress(saved);
+  job_print_progress(saved, "unfinished run found");
   if (ask_yes_no("Resume it?", true)) {
     return saved;
   }
@@ -259,7 +260,10 @@ int cmd_wizard(NetConn* conn, int argc, char** argv) {
         printf("Always scoped to your own messages, never anyone else's.\n");
         printf(
             "Progress is saved continuously; run the wizard again to resume an "
-            "interrupted run.\n\n");
+            "interrupted run.\n");
+        printf(
+            "Pacing is intentionally slow; tune it with XCORD_RATE_DELAY_MS "
+            "and XCORD_RATE_JITTER_MS. Press Ctrl+C to pause.\n\n");
         cag_option_print(options, CAG_ARRAY_SIZE(options), stdout);
         return 0;
       case '?':
@@ -277,27 +281,22 @@ int cmd_wizard(NetConn* conn, int argc, char** argv) {
   Job* job = NULL;
   int exit_code = 1;
   if (!state_path) {
-    fprintf(stderr, "could not resolve the job state path\n");
+    ui_error("could not resolve the job state path");
     goto cleanup;
   }
   if (discord_get_current_user(conn, token, &self_id, &self_username) !=
           DISCORD_OK ||
       !self_id) {
-    fprintf(stderr, "failed to determine your own user id\n");
+    ui_error("failed to determine your own user id");
     goto cleanup;
   }
-  printf(
-      "\x1b[35m=== xcord wizard: purge everything you've ever sent, guided "
-      "===\x1b[0m\n");
-  printf("logged in as %s (%s)\n", self_username ? self_username : "(unknown)",
-         self_id);
-  printf(
-      "this ONLY ever matches messages YOU authored - never anyone else's\n\n");
+  ui_status(UI_TONE_OK, "signed in as %s",
+            self_username ? self_username : self_id);
   job = try_resume(state_path);
   if (!job) {
     job = job_new(JOB_PURGE, state_path);
     if (!job || !job_set_string(&job->authors, self_id)) {
-      fprintf(stderr, "out of memory\n");
+      ui_error("out of memory");
       goto cleanup;
     }
     SelectResult selected = select_guild_targets(conn, token, job);
@@ -305,51 +304,50 @@ int cmd_wizard(NetConn* conn, int argc, char** argv) {
       selected = select_dm_targets(conn, token, job);
     }
     if (selected == SELECT_CANCELLED) {
-      printf("cancelled\n");
+      ui_status(UI_TONE_DIM, "cancelled, nothing was changed");
       exit_code = 0;
       goto cleanup;
     }
     if (selected == SELECT_ERROR) {
-      fprintf(stderr, "failed while building selection\n");
+      ui_error("failed while building selection");
       goto cleanup;
     }
     if (job->target_count == 0) {
-      printf("nothing selected, exiting\n");
+      ui_status(UI_TONE_DIM, "nothing selected");
       exit_code = 0;
       goto cleanup;
     }
     if (!set_age_limit(job)) {
-      fprintf(stderr, "out of memory\n");
+      ui_error("out of memory");
       goto cleanup;
     }
-    printf("\nchecking %zu target(s)...\n", job->target_count);
+    ui_status(UI_TONE_INFO, "scanning %zu target%s", job->target_count,
+              job->target_count == 1 ? "" : "s");
     long total = 0;
     if (job_preview(conn, token, job, 0, &total) != JOB_EXIT_OK && total == 0) {
-      fprintf(stderr, "could not estimate matches, aborting\n");
+      ui_error("could not estimate matches, aborting");
       goto cleanup;
     }
     if (total == 0) {
-      printf("nothing to delete\n");
+      ui_status(UI_TONE_DIM, "nothing to delete");
       exit_code = 0;
       goto cleanup;
     }
-    printf(
-        "\x1b[33mthis will permanently delete about %ld message(s). this "
-        "cannot be undone.\x1b[0m\n",
-        total);
-    char* confirmation = read_line(
-        "Type DELETE (all caps) to proceed, anything else to cancel: ");
+    char total_text[32];
+    ui_format_count(total, total_text, sizeof(total_text));
+    ui_status(UI_TONE_WARN,
+              "about %s messages will be permanently deleted, this cannot be "
+              "undone",
+              total_text);
+    char* confirmation = read_line("Type DELETE to confirm: ");
     bool confirmed = confirmation && strcmp(confirmation, "DELETE") == 0;
     free(confirmation);
     if (!confirmed) {
-      printf("cancelled, nothing was deleted\n");
+      ui_status(UI_TONE_DIM, "cancelled, nothing was deleted");
       exit_code = 0;
       goto cleanup;
     }
   }
-  printf(
-      "starting deletion, pace is intentionally slow (tune with "
-      "XCORD_RATE_DELAY_MS/XCORD_RATE_JITTER_MS), press Ctrl+C to pause\n");
   exit_code = job_run(conn, token, job);
 cleanup:
   job_free(job);

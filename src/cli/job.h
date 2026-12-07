@@ -59,7 +59,7 @@ bool job_save(const Job* job);
 Job* job_load(const char* path);
 char* job_default_path(JobKind kind, const char* key);
 bool job_remaining(const Job* job, size_t* remaining, size_t* total);
-void job_print_progress(const Job* job);
+void job_print_progress(const Job* job, const char* verb);
 int job_run(NetConn* conn, const char* token, Job* job);
 int job_preview(NetConn* conn, const char* token, const Job* job,
                 size_t sample_lines, long* out_total);

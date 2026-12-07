@@ -6,6 +6,7 @@
 
 #include "cli.h"
 #include "credentials/credentials.h"
+#include "ui.h"
 
 #define XCORD_APP_NAME "xcord"
 
@@ -36,11 +37,11 @@ int cmd_logout(NetConn* conn, int argc, char** argv) {
   }
   char* filepath = get_credentials_filepath(XCORD_APP_NAME);
   if (!filepath) {
-    fprintf(stderr, "could not resolve credentials path\n");
+    ui_error("could not resolve credentials path");
     return 1;
   }
   if (remove(filepath) != 0) {
-    fprintf(stderr, "failed to remove credentials: %s\n", strerror(errno));
+    ui_error("failed to remove credentials: %s", strerror(errno));
     free(filepath);
     return 1;
   }

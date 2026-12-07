@@ -6,6 +6,7 @@
 
 #include "common/spinner.h"
 #include "common/strutil.h"
+#include "ui.h"
 
 typedef struct {
   const char* id;
@@ -82,13 +83,13 @@ static ScopeStatus match_candidates(const scope_candidate_t* candidates,
     return take_candidate(&candidates[match_index], out_id, out_name);
   }
   if (match_count == 0) {
-    fprintf(stderr, "no %s matching \"%s\"\n", kind_label, raw_query);
+    ui_error("no %s matching \"%s\"", kind_label, raw_query);
     return SCOPE_ERR_NOT_FOUND;
   }
-  fprintf(stderr, "multiple %s match \"%s\":\n", kind_label, raw_query);
+  ui_error("multiple %s match \"%s\":", kind_label, raw_query);
   for (size_t i = 0; i < count; i++) {
     if (candidates[i].name && str_contains_ci(candidates[i].name, query)) {
-      fprintf(stderr, "  %s (%s)\n", candidates[i].name, candidates[i].id);
+      ui_error("  %s (%s)", candidates[i].name, candidates[i].id);
     }
   }
   return SCOPE_ERR_AMBIGUOUS;
@@ -132,7 +133,7 @@ ScopeStatus scope_resolve_guild(NetConn* conn, const char* token,
   DiscordStatus status = discord_get_guilds(conn, token, &guilds);
   spinner_stop();
   if (status != DISCORD_OK) {
-    fprintf(stderr, "failed to list guilds\n");
+    ui_error("failed to list guilds");
     return SCOPE_ERR_TRANSPORT;
   }
   ScopeStatus result;
@@ -174,7 +175,7 @@ ScopeStatus scope_resolve_channel(NetConn* conn, const char* token,
       discord_get_guild_channels(conn, token, guild_id, &channels);
   spinner_stop();
   if (status != DISCORD_OK) {
-    fprintf(stderr, "failed to list channels\n");
+    ui_error("failed to list channels");
     return SCOPE_ERR_TRANSPORT;
   }
   ScopeStatus result =
@@ -199,7 +200,7 @@ ScopeStatus scope_resolve_dm(NetConn* conn, const char* token,
   DiscordStatus status = discord_get_dm_channels(conn, token, &channels);
   spinner_stop();
   if (status != DISCORD_OK) {
-    fprintf(stderr, "failed to list dms\n");
+    ui_error("failed to list dms");
     return SCOPE_ERR_TRANSPORT;
   }
   ScopeStatus result =
@@ -217,7 +218,7 @@ ScopeStatus scope_resolve(NetConn* conn, const char* token,
   memset(out_scope, 0, sizeof(*out_scope));
   if (dm_query) {
     if (guild_query || channel_query) {
-      fprintf(stderr, "--dm cannot be combined with --guild or --channel\n");
+      ui_error("--dm cannot be combined with --guild or --channel");
       return SCOPE_ERR_INVALID_ARGS;
     }
     out_scope->is_dm = true;
@@ -226,10 +227,10 @@ ScopeStatus scope_resolve(NetConn* conn, const char* token,
   }
   if (!guild_query) {
     if (channel_query) {
-      fprintf(stderr, "--channel requires --guild\n");
+      ui_error("--channel requires --guild");
       return SCOPE_ERR_INVALID_ARGS;
     }
-    fprintf(stderr, "specify --guild, --guild with --channel, or --dm\n");
+    ui_error("specify --guild, --guild with --channel, or --dm");
     return SCOPE_ERR_INVALID_ARGS;
   }
   ScopeStatus status = scope_resolve_guild(

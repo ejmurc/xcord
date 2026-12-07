@@ -5,12 +5,16 @@
 #include <string.h>
 
 #include "common/rawterm.h"
+#include "common/strutil.h"
 #ifdef _WIN32
 #include <conio.h>
 #endif
 
 #define FRAME_OVERHEAD 5
 #define MIN_VIEWPORT 3
+#define LABEL_CAP 1024
+#define LABEL_MARGIN 8
+#define MIN_LABEL_COLS 8
 
 typedef enum {
   KEY_UP,
@@ -136,6 +140,23 @@ static void scroll_into_view(ViewState* view, size_t count, size_t viewport) {
   }
 }
 
+static void fit_cols(char* dst, size_t cap, const char* src, size_t limit) {
+  bool truncated = false;
+  str_display_copy(dst, cap, src, limit, &truncated);
+  if (truncated && limit > 3) {
+    size_t used = str_display_copy(dst, cap, src, limit - 3, NULL);
+    if (used + 4 <= cap) {
+      memcpy(dst + used, "...", 4);
+    }
+  }
+}
+
+static size_t terminal_cols(size_t margin) {
+  int cols = rawterm_cols();
+  return cols > (int)(margin + MIN_LABEL_COLS) ? (size_t)cols - margin
+                                               : MIN_LABEL_COLS;
+}
+
 static void render(const char* title, const SelectItem* items, size_t count,
                    ViewState* view) {
   size_t viewport = viewport_size(count);
@@ -145,10 +166,13 @@ static void render(const char* title, const SelectItem* items, size_t count,
     printf("\x1b[%zuA", view->drawn);
   }
   size_t lines = 2;
-  printf("\x1b[2K\r%s\n", title);
-  printf(
-      "\x1b[2K\r(space: toggle, enter: confirm, arrows/pgup/pgdn: move, q: "
-      "cancel)\n");
+  char head[LABEL_CAP];
+  fit_cols(head, sizeof(head), title, terminal_cols(1));
+  printf("\x1b[2K\r%s\n", head);
+  fit_cols(head, sizeof(head),
+           "(space: toggle, enter: confirm, arrows/pgup/pgdn: move, q: cancel)",
+           terminal_cols(1));
+  printf("\x1b[2K\r%s\n", head);
   if (scrolling) {
     if (view->top > 0) {
       printf("\x1b[2K\r  ... %zu more above\n", view->top);
@@ -158,8 +182,10 @@ static void render(const char* title, const SelectItem* items, size_t count,
     lines++;
   }
   for (size_t i = view->top; i < view->top + viewport; i++) {
+    char label[LABEL_CAP];
+    fit_cols(label, sizeof(label), items[i].label, terminal_cols(LABEL_MARGIN));
     printf("\x1b[2K\r%s [%s] %s\n", i == view->cursor ? ">" : " ",
-           items[i].selected ? "x" : " ", items[i].label);
+           items[i].selected ? "x" : " ", label);
     lines++;
   }
   if (scrolling) {
@@ -183,7 +209,9 @@ static void fallback_multiselect(const char* title, SelectItem* items,
       "(non-interactive input detected - type numbers separated by "
       "commas, 'all', or leave blank for none)\n");
   for (size_t i = 0; i < count; i++) {
-    printf("  %zu) %s\n", i + 1, items[i].label);
+    char label[LABEL_CAP];
+    str_display_copy(label, sizeof(label), items[i].label, LABEL_CAP, NULL);
+    printf("  %zu) %s\n", i + 1, label);
   }
   printf("> ");
   fflush(stdout);
