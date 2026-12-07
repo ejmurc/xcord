@@ -64,6 +64,7 @@ typedef struct {
   char* content;
   char* timestamp;
   char* raw;
+  char* locked_parent_id;
   int type;
 } DiscordMessage;
 

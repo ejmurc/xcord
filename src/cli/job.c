@@ -34,6 +34,7 @@
 typedef enum {
   OUTCOME_DONE,
   OUTCOME_SKIPPED,
+  OUTCOME_LOCKED,
   OUTCOME_FAILED,
   OUTCOME_FATAL,
   OUTCOME_INTERRUPTED,
@@ -48,6 +49,11 @@ typedef enum {
 } TargetResult;
 
 typedef struct {
+  char** items;
+  size_t count;
+} IdSet;
+
+typedef struct {
   NetConn* conn;
   const char* token;
   Job* job;
@@ -56,6 +62,8 @@ typedef struct {
   long target_done;
   long target_expected;
   int consecutive_failures;
+  IdSet locked_threads;
+  IdSet locked_parents;
   char fatal_message[256];
 } Runner;
 
@@ -477,6 +485,44 @@ static bool author_allowed(const Job* job, const DiscordMessage* m) {
   return m->author_id && csv_contains(job->authors, m->author_id);
 }
 
+static bool id_set_has(const IdSet* set, const char* id) {
+  for (size_t i = 0; id && i < set->count; i++) {
+    if (strcmp(set->items[i], id) == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+static void id_set_add(IdSet* set, const char* id) {
+  if (!id || id_set_has(set, id)) {
+    return;
+  }
+  char** grown = realloc(set->items, (set->count + 1) * sizeof(*set->items));
+  if (!grown) {
+    return;
+  }
+  set->items = grown;
+  char* copy = dup_str(id);
+  if (copy) {
+    set->items[set->count++] = copy;
+  }
+}
+
+static void id_set_free(IdSet* set) {
+  for (size_t i = 0; i < set->count; i++) {
+    free(set->items[i]);
+  }
+  free(set->items);
+  set->items = NULL;
+  set->count = 0;
+}
+
+static bool is_locked(const Runner* r, const DiscordMessage* m) {
+  return id_set_has(&r->locked_threads, m->channel_id) ||
+         id_set_has(&r->locked_parents, m->locked_parent_id);
+}
+
 static Outcome delete_one(Runner* r, const DiscordMessage* m,
                           const char** note) {
   int transient = 0;
@@ -486,23 +532,20 @@ static Outcome delete_one(Runner* r, const DiscordMessage* m,
   for (;;) {
     DiscordStatus status =
         discord_delete_message(r->conn, r->token, m->channel_id, m->id);
+    if (status == DISCORD_ERR_THREAD_ARCHIVED && !reopened) {
+      status = discord_unarchive_thread(r->conn, r->token, m->channel_id);
+      if (status == DISCORD_OK) {
+        reopened = true;
+        continue;
+      }
+      if (status == DISCORD_ERR_FORBIDDEN) {
+        *note = discord_last_error_message();
+        return OUTCOME_LOCKED;
+      }
+    }
     switch (status) {
       case DISCORD_OK:
         return OUTCOME_DONE;
-      case DISCORD_ERR_THREAD_ARCHIVED:
-        if (!reopened) {
-          reopened = true;
-          DiscordStatus reopen =
-              discord_unarchive_thread(r->conn, r->token, m->channel_id);
-          if (reopen == DISCORD_OK) {
-            continue;
-          }
-          if (reopen == DISCORD_ERR_INTERRUPTED) {
-            return OUTCOME_INTERRUPTED;
-          }
-        }
-        *note = discord_last_error_message();
-        return OUTCOME_FAILED;
       case DISCORD_ERR_NOT_FOUND:
         *note = "already gone";
         return OUTCOME_DONE;
@@ -647,7 +690,7 @@ static TargetResult run_target(Runner* r, JobTarget* t) {
       message_date(m, date, sizeof(date));
       if (!author_allowed(job, m) ||
           (job->kind == JOB_PURGE &&
-           !discord_message_type_deletable(m->type))) {
+           (!discord_message_type_deletable(m->type) || is_locked(r, m)))) {
         t->skipped++;
         t->processed++;
         job->processed++;
@@ -672,6 +715,13 @@ static TargetResult run_target(Runner* r, JobTarget* t) {
           log_item(r, LOG_OK, date, "%s%s%s%s",
                    *preview ? preview : "(no text)", note ? "  (" : "",
                    note ? note : "", note ? ")" : "");
+        } else if (outcome == OUTCOME_LOCKED) {
+          id_set_add(&r->locked_threads, m->channel_id);
+          id_set_add(&r->locked_parents, m->locked_parent_id);
+          t->skipped++;
+          log_item(r, LOG_WARN, date,
+                   "can't reopen thread (%s), skipping its messages  (%s)",
+                   note ? note : "forbidden", m->channel_id);
         } else {
           t->failed++;
           log_item(r, LOG_ERROR, date, "%s  (%s/%s)",
@@ -816,6 +866,8 @@ int job_run(NetConn* conn, const char* token, Job* job) {
   }
   progress_finish(&runner.progress);
   log_set_sink(NULL, NULL);
+  id_set_free(&runner.locked_threads);
+  id_set_free(&runner.locked_parents);
   long long elapsed_ms = progress_elapsed_ms(&runner.progress);
   if (runner.out) {
     fclose(runner.out);

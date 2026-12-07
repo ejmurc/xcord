@@ -424,6 +424,27 @@ static int build_search_path(strbuf_t* buf, const char* base_path,
   return 0;
 }
 
+static char* locked_parent_of(yyjson_val* threads, const char* channel_id) {
+  if (!channel_id) {
+    return NULL;
+  }
+  size_t idx, max;
+  yyjson_val* thread;
+  yyjson_arr_foreach(threads, idx, max, thread) {
+    const char* id = yyjson_get_str(yyjson_obj_get(thread, "id"));
+    if (!id || strcmp(id, channel_id) != 0) {
+      continue;
+    }
+    yyjson_val* metadata = yyjson_obj_get(thread, "thread_metadata");
+    if (json_get_bool(metadata, "archived") &&
+        json_get_bool(metadata, "locked")) {
+      return json_dup_str(thread, "parent_id");
+    }
+    return NULL;
+  }
+  return NULL;
+}
+
 static DiscordStatus parse_message_list(yyjson_val* root,
                                         DiscordMessageList* out_list) {
   yyjson_val* messages = yyjson_obj_get(root, "messages");
@@ -438,6 +459,7 @@ static DiscordStatus parse_message_list(yyjson_val* root,
       total += yyjson_arr_size(group);
     }
   }
+  yyjson_val* threads = yyjson_obj_get(root, "threads");
   out_list->items = NULL;
   out_list->count = 0;
   if (total > 0) {
@@ -463,6 +485,7 @@ static DiscordStatus parse_message_list(yyjson_val* root,
           continue;
         }
         out->channel_id = json_dup_str(msg, "channel_id");
+        out->locked_parent_id = locked_parent_of(threads, out->channel_id);
         out->content = json_dup_str(msg, "content");
         out->timestamp = json_dup_str(msg, "timestamp");
         out->author_id = json_dup_str(yyjson_obj_get(msg, "author"), "id");
@@ -1005,6 +1028,7 @@ void discord_message_free(DiscordMessage* message) {
   free(message->content);
   free(message->timestamp);
   free(message->raw);
+  free(message->locked_parent_id);
   memset(message, 0, sizeof(*message));
 }
 

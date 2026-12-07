@@ -32,6 +32,10 @@ run the same command again and it continues from the last processed message.
   output file is cut back to the last committed byte on resume, so a crash
   mid-write never leaves partial or duplicate lines.
 - `wizard` offers to resume an unfinished run when started again.
+- `purge` reopens archived threads to delete messages in them. If Discord refuses
+  (a locked thread needs Manage Threads to reopen), that thread's messages are
+  counted as skipped and do not count toward the consecutive failure limit.
+  Other locked threads under the same channel are then skipped without a request.
 
 ### Progress display
 
