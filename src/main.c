@@ -71,7 +71,7 @@ int main(int argc, char** argv) {
   }
   interrupt_install();
 #if defined(_WIN32)
-  HANDLE console_handle = GetStdHandle(STD_OUTPUT_HANDLE);
+  HANDLE console_handle = GetStdHandle(STD_ERROR_HANDLE);
   DWORD console_mode = 0;
   if (GetConsoleMode(console_handle, &console_mode)) {
     SetConsoleMode(console_handle,

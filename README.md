@@ -37,14 +37,29 @@ run the same command again and it continues from the last processed message.
   counted as skipped and do not count toward the consecutive failure limit.
   Other locked threads under the same channel are then skipped without a request.
 
+### Output streams
+
+xcord follows the usual Unix split between results and diagnostics:
+
+- **stdout** carries only a command's result (`guilds`, `channels`, `whoami`)
+  and `--help` text, so it is always safe to pipe.
+- **stderr** carries everything else: status messages, progress, warnings,
+  errors, usage errors and interactive prompts (passphrase, selection menus).
+
+```bash
+xcord guilds | grep -i games        # prompts and status stay on the terminal
+xcord purge ... --confirm 2> purge.log   # plain timestamped log to a file
+```
+
 ### Progress display
 
-On a terminal, `purge`, `archive` and `wizard` show a live view of the current
-target: a progress bar with throughput and ETA, running counters, and the most
-recent activity. The total is Discord's match estimate, so the bar and ETA can
-shift while a run progresses. Text from Discord is stripped of control
-characters before it is printed. When output is redirected, plain timestamped
-lines are written instead, with a progress summary every minute.
+When stderr is a terminal, `purge`, `archive` and `wizard` show a live view of
+the current target: a progress bar with throughput and ETA, running counters,
+and the most recent activity. The total is Discord's match estimate, so the bar
+and ETA can shift while a run progresses. Text from Discord is stripped of
+control characters before it is printed. When stderr is redirected, plain
+timestamped lines are written to it instead, with a progress summary every
+minute.
 
 ### Safety
 

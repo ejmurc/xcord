@@ -24,7 +24,7 @@ int cmd_whoami(NetConn* conn, int argc, char** argv) {
         cag_option_print(options, CAG_ARRAY_SIZE(options), stdout);
         return 0;
       case '?':
-        cag_option_print_error(&context, stdout);
+        cag_option_print_error(&context, stderr);
         return 1;
     }
   }

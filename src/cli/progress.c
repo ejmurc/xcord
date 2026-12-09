@@ -282,9 +282,9 @@ static void render(Progress* p) {
   }
   strbuf_appendf(&out, "\x1b[J");
   if (out.data) {
-    fwrite(out.data, 1, out.size, stdout);
+    fwrite(out.data, 1, out.size, stderr);
   }
-  fflush(stdout);
+  fflush(stderr);
   strbuf_free(&out);
   p->drawn = HEADER_ROWS + log_rows;
   p->dirty = false;
@@ -293,7 +293,7 @@ static void render(Progress* p) {
 
 void progress_init(Progress* p, const char* verb, const char* handled_label) {
   memset(p, 0, sizeof(*p));
-  p->live = stdout_is_tty();
+  p->live = stderr_is_tty();
   p->color = p->live && ui_color();
   p->max_lines = configured_lines();
   p->verb = verb;
@@ -359,8 +359,8 @@ void progress_update(Progress* p, long done, long handled, long skipped,
       char stamp[16];
       format_progress(p, now, stats, sizeof(stats));
       format_stamp(stamp, sizeof(stamp));
-      printf("%s [*] %s\n", stamp, stats);
-      fflush(stdout);
+      fprintf(stderr, "%s [*] %s\n", stamp, stats);
+      fflush(stderr);
       p->last_summary_ms = now;
     }
     return;
@@ -383,9 +383,9 @@ static void log_entry(Progress* p, LogLevel level, const char* meta,
     str_display_copy(clean, sizeof(clean), text, PROGRESS_LINE_CAP, NULL);
     str_display_copy(clean_meta, sizeof(clean_meta), meta, PROGRESS_META_CAP,
                      NULL);
-    printf("%s %s %s%s%s\n", stamp, tags[level], clean_meta,
-           *clean_meta ? " " : "", clean);
-    fflush(stdout);
+    fprintf(stderr, "%s %s %s%s%s\n", stamp, tags[level], clean_meta,
+            *clean_meta ? " " : "", clean);
+    fflush(stderr);
     return;
   }
   size_t slot = (p->line_head + p->line_count) % PROGRESS_MAX_LINES;

@@ -18,8 +18,8 @@ static struct cag_option options[] = {{.identifier = 'h',
                                        .description = "Show this help"}};
 
 static char* prompt_line(const char* label) {
-  printf("%s", label);
-  fflush(stdout);
+  fprintf(stderr, "%s", label);
+  fflush(stderr);
   size_t cap = 64;
   size_t len = 0;
   char* buf = malloc(cap);
@@ -81,10 +81,10 @@ static const char* choose_mfa_method(const DiscordLoginResult* result) {
   if (!fallback || count < 2) {
     return fallback;
   }
-  printf("available methods:%s%s%s\n",
-         result->mfa_totp_available ? " totp" : "",
-         result->mfa_sms_available ? " sms" : "",
-         result->mfa_backup_available ? " backup" : "");
+  fprintf(stderr, "available methods:%s%s%s\n",
+          result->mfa_totp_available ? " totp" : "",
+          result->mfa_sms_available ? " sms" : "",
+          result->mfa_backup_available ? " backup" : "");
   char* choice = prompt_line("method: ");
   const char* picked = fallback;
   if (choice && *choice && method_available(result, choice)) {
@@ -113,7 +113,7 @@ int cmd_login(NetConn* conn, int argc, char** argv) {
         cag_option_print(options, CAG_ARRAY_SIZE(options), stdout);
         return 0;
       case '?':
-        cag_option_print_error(&context, stdout);
+        cag_option_print_error(&context, stderr);
         return 1;
     }
   }
@@ -127,7 +127,7 @@ int cmd_login(NetConn* conn, int argc, char** argv) {
     ui_error("failed to read email");
     return 1;
   }
-  printf("password: ");
+  fprintf(stderr, "password: ");
   char* password = get_password();
   if (!password) {
     ui_error("failed to read password");
@@ -158,7 +158,7 @@ int cmd_login(NetConn* conn, int argc, char** argv) {
         discord_login_result_free(&login_result);
         return 1;
       }
-      printf("code sent to %s\n", phone ? phone : "your phone");
+      fprintf(stderr, "code sent to %s\n", phone ? phone : "your phone");
       free(phone);
     }
     int label_len = snprintf(NULL, 0, "%s code: ", method);
@@ -187,15 +187,15 @@ int cmd_login(NetConn* conn, int argc, char** argv) {
     discord_login_result_free(&login_result);
     return 1;
   }
-  printf("choose a local passphrase to encrypt the saved token\n");
-  printf("passphrase: ");
+  fprintf(stderr, "choose a local passphrase to encrypt the saved token\n");
+  fprintf(stderr, "passphrase: ");
   char* passphrase = get_password();
   if (!passphrase) {
     ui_error("failed to read passphrase");
     discord_login_result_free(&login_result);
     return 1;
   }
-  printf("confirm passphrase: ");
+  fprintf(stderr, "confirm passphrase: ");
   char* confirm = get_password();
   if (!confirm) {
     ui_error("failed to read passphrase");
@@ -226,10 +226,10 @@ int cmd_login(NetConn* conn, int argc, char** argv) {
     return 1;
   }
   if (login_result.update_password_required) {
-    printf("discord requires you to change your password soon\n");
+    fprintf(stderr, "discord requires you to change your password soon\n");
   }
-  printf("logged in as %s\n",
-         login_result.user_id ? login_result.user_id : "(unknown)");
+  fprintf(stderr, "logged in as %s\n",
+          login_result.user_id ? login_result.user_id : "(unknown)");
   discord_login_result_free(&login_result);
   return 0;
 }

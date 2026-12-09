@@ -21,8 +21,9 @@ static int g_active = 0;
 static int g_input_muted = 0;
 
 static void draw(size_t frame) {
-  printf("\r\x1b[2K%c %s", frames[frame % (sizeof(frames) - 1)], g_message);
-  fflush(stdout);
+  fprintf(stderr, "\r\x1b[2K%c %s", frames[frame % (sizeof(frames) - 1)],
+          g_message);
+  fflush(stderr);
 }
 
 #if defined(_WIN32)
@@ -101,7 +102,7 @@ static void thread_stop(void) {
 #endif
 
 void spinner_start(const char* message) {
-  if (g_active || !stdout_is_tty()) {
+  if (g_active || !stderr_is_tty()) {
     return;
   }
   snprintf(g_message, sizeof(g_message), "%s", message ? message : "");
@@ -122,8 +123,8 @@ void spinner_stop(void) {
   }
   thread_stop();
   g_active = 0;
-  printf("\r\x1b[2K");
-  fflush(stdout);
+  fprintf(stderr, "\r\x1b[2K");
+  fflush(stderr);
   if (g_input_muted) {
     rawterm_disable();
     g_input_muted = 0;

@@ -65,13 +65,13 @@ void rawterm_disable(void) {
 int rawterm_rows(void) {
 #if defined(_WIN32)
   CONSOLE_SCREEN_BUFFER_INFO info;
-  if (GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &info)) {
+  if (GetConsoleScreenBufferInfo(GetStdHandle(STD_ERROR_HANDLE), &info)) {
     return info.srWindow.Bottom - info.srWindow.Top + 1;
   }
   return DEFAULT_ROWS;
 #else
   struct winsize ws;
-  if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_row > 0) {
+  if (ioctl(STDERR_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_row > 0) {
     return (int)ws.ws_row;
   }
   return DEFAULT_ROWS;
@@ -81,13 +81,13 @@ int rawterm_rows(void) {
 int rawterm_cols(void) {
 #if defined(_WIN32)
   CONSOLE_SCREEN_BUFFER_INFO info;
-  if (GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &info)) {
+  if (GetConsoleScreenBufferInfo(GetStdHandle(STD_ERROR_HANDLE), &info)) {
     return info.srWindow.Right - info.srWindow.Left + 1;
   }
   return DEFAULT_COLS;
 #else
   struct winsize ws;
-  if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0) {
+  if (ioctl(STDERR_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0) {
     return (int)ws.ws_col;
   }
   return DEFAULT_COLS;

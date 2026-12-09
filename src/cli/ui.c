@@ -16,10 +16,11 @@ static bool color_allowed(void) {
   return !(no_color && *no_color);
 }
 
+/* All status output goes to stderr, so color follows stderr, not stdout. */
 bool ui_color(void) {
   static int cached = -1;
   if (cached < 0) {
-    cached = stdout_is_tty() && color_allowed();
+    cached = stderr_is_tty() && color_allowed();
   }
   return cached != 0;
 }
@@ -68,10 +69,10 @@ void ui_status(UiTone tone, const char* fmt, ...) {
   va_end(args);
   bool color = ui_color();
   bool dim = tone == UI_TONE_DIM;
-  printf("%s%s%s %s%s%s\n", color ? ui_style(tone) : "", ui_tag(tone),
-         color ? UI_RESET : "", dim && color ? ui_style(UI_TONE_DIM) : "", text,
-         dim && color ? UI_RESET : "");
-  fflush(stdout);
+  fprintf(stderr, "%s%s%s %s%s%s\n", color ? ui_style(tone) : "", ui_tag(tone),
+          color ? UI_RESET : "", dim && color ? ui_style(UI_TONE_DIM) : "",
+          text, dim && color ? UI_RESET : "");
+  fflush(stderr);
 }
 
 void ui_hint(const char* fmt, ...) {
@@ -81,9 +82,9 @@ void ui_hint(const char* fmt, ...) {
   format_clean(text, sizeof(text), fmt, args);
   va_end(args);
   bool color = ui_color();
-  printf("%shint: %s%s\n", color ? ui_style(UI_TONE_DIM) : "", text,
-         color ? UI_RESET : "");
-  fflush(stdout);
+  fprintf(stderr, "%shint: %s%s\n", color ? ui_style(UI_TONE_DIM) : "", text,
+          color ? UI_RESET : "");
+  fflush(stderr);
 }
 
 void ui_sample(const char* date, const char* fmt, ...) {
@@ -93,9 +94,9 @@ void ui_sample(const char* date, const char* fmt, ...) {
   format_clean(text, sizeof(text), fmt, args);
   va_end(args);
   bool color = ui_color();
-  printf("    %s%s%s  %s\n", color ? ui_style(UI_TONE_DIM) : "", date,
-         color ? UI_RESET : "", text);
-  fflush(stdout);
+  fprintf(stderr, "    %s%s%s  %s\n", color ? ui_style(UI_TONE_DIM) : "", date,
+          color ? UI_RESET : "", text);
+  fflush(stderr);
 }
 
 void ui_error(const char* fmt, ...) {
@@ -104,7 +105,7 @@ void ui_error(const char* fmt, ...) {
   va_start(args, fmt);
   format_clean(text, sizeof(text), fmt, args);
   va_end(args);
-  bool color = stderr_is_tty() && color_allowed();
+  bool color = ui_color();
   fprintf(stderr, "%serror:%s %s\n", color ? ui_style(UI_TONE_ERROR) : "",
           color ? UI_RESET : "", text);
 }

@@ -32,7 +32,7 @@ char* cli_load_token(void) {
     ui_error("could not resolve credentials path");
     return NULL;
   }
-  printf("passphrase: ");
+  fprintf(stderr, "passphrase: ");
   char* passphrase = get_password();
   if (!passphrase) {
     ui_error("failed to read passphrase");

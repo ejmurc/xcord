@@ -13,7 +13,7 @@ char* get_password(void) {
   int ch;
   char* password = malloc(capacity);
   if (!password) return NULL;
-  fflush(stdout);
+  fflush(stderr);
 #ifdef _WIN32
   while ((ch = _getch()) != '\r') {
     if (ch == 0 || ch == 0xE0) {
@@ -57,13 +57,13 @@ char* get_password(void) {
   }
 #endif
   password[length] = '\0';
-  printf("\n");
+  fprintf(stderr, "\n");
   return password;
 }
 char* read_line(const char* prompt) {
   if (prompt) {
-    printf("%s", prompt);
-    fflush(stdout);
+    fprintf(stderr, "%s", prompt);
+    fflush(stderr);
   }
   size_t capacity = 64;
   size_t length = 0;

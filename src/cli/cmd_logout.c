@@ -27,12 +27,12 @@ int cmd_logout(NetConn* conn, int argc, char** argv) {
         cag_option_print(options, CAG_ARRAY_SIZE(options), stdout);
         return 0;
       case '?':
-        cag_option_print_error(&context, stdout);
+        cag_option_print_error(&context, stderr);
         return 1;
     }
   }
   if (!cli_credentials_exist()) {
-    printf("not logged in\n");
+    fprintf(stderr, "not logged in\n");
     return 0;
   }
   char* filepath = get_credentials_filepath(XCORD_APP_NAME);
@@ -46,6 +46,6 @@ int cmd_logout(NetConn* conn, int argc, char** argv) {
     return 1;
   }
   free(filepath);
-  printf("logged out\n");
+  fprintf(stderr, "logged out\n");
   return 0;
 }

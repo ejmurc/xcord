@@ -163,58 +163,58 @@ static void render(const char* title, const SelectItem* items, size_t count,
   int scrolling = count > viewport;
   scroll_into_view(view, count, viewport);
   if (view->drawn > 0) {
-    printf("\x1b[%zuA", view->drawn);
+    fprintf(stderr, "\x1b[%zuA", view->drawn);
   }
   size_t lines = 2;
   char head[LABEL_CAP];
   fit_cols(head, sizeof(head), title, terminal_cols(1));
-  printf("\x1b[2K\r%s\n", head);
+  fprintf(stderr, "\x1b[2K\r%s\n", head);
   fit_cols(head, sizeof(head),
            "(space: toggle, enter: confirm, arrows/pgup/pgdn: move, q: cancel)",
            terminal_cols(1));
-  printf("\x1b[2K\r%s\n", head);
+  fprintf(stderr, "\x1b[2K\r%s\n", head);
   if (scrolling) {
     if (view->top > 0) {
-      printf("\x1b[2K\r  ... %zu more above\n", view->top);
+      fprintf(stderr, "\x1b[2K\r  ... %zu more above\n", view->top);
     } else {
-      printf("\x1b[2K\r\n");
+      fprintf(stderr, "\x1b[2K\r\n");
     }
     lines++;
   }
   for (size_t i = view->top; i < view->top + viewport; i++) {
     char label[LABEL_CAP];
     fit_cols(label, sizeof(label), items[i].label, terminal_cols(LABEL_MARGIN));
-    printf("\x1b[2K\r%s [%s] %s\n", i == view->cursor ? ">" : " ",
-           items[i].selected ? "x" : " ", label);
+    fprintf(stderr, "\x1b[2K\r%s [%s] %s\n", i == view->cursor ? ">" : " ",
+            items[i].selected ? "x" : " ", label);
     lines++;
   }
   if (scrolling) {
     size_t below = count - (view->top + viewport);
     if (below > 0) {
-      printf("\x1b[2K\r  ... %zu more below\n", below);
+      fprintf(stderr, "\x1b[2K\r  ... %zu more below\n", below);
     } else {
-      printf("\x1b[2K\r\n");
+      fprintf(stderr, "\x1b[2K\r\n");
     }
     lines++;
   }
-  printf("\x1b[J");
+  fprintf(stderr, "\x1b[J");
   view->drawn = lines;
-  fflush(stdout);
+  fflush(stderr);
 }
 
 static void fallback_multiselect(const char* title, SelectItem* items,
                                  size_t count) {
-  printf("%s\n", title);
-  printf(
-      "(non-interactive input detected - type numbers separated by "
-      "commas, 'all', or leave blank for none)\n");
+  fprintf(stderr, "%s\n", title);
+  fprintf(stderr,
+          "(non-interactive input detected - type numbers separated by "
+          "commas, 'all', or leave blank for none)\n");
   for (size_t i = 0; i < count; i++) {
     char label[LABEL_CAP];
     str_display_copy(label, sizeof(label), items[i].label, LABEL_CAP, NULL);
-    printf("  %zu) %s\n", i + 1, label);
+    fprintf(stderr, "  %zu) %s\n", i + 1, label);
   }
-  printf("> ");
-  fflush(stdout);
+  fprintf(stderr, "> ");
+  fflush(stderr);
   size_t capacity = 128;
   size_t length = 0;
   char* line = malloc(capacity);
@@ -267,7 +267,7 @@ int interactive_multiselect(const char* title, SelectItem* items,
   if (count == 0) {
     return 0;
   }
-  if (!stdin_is_tty() || !stdout_is_tty()) {
+  if (!stdin_is_tty() || !stderr_is_tty()) {
     fallback_multiselect(title, items, count);
     return 0;
   }
