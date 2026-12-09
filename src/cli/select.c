@@ -5,9 +5,14 @@
 #include <string.h>
 
 #include "common/rawterm.h"
+#include "common/strbuf.h"
 #include "common/strutil.h"
 #ifdef _WIN32
 #include <conio.h>
+#else
+#include <errno.h>
+#include <poll.h>
+#include <unistd.h>
 #endif
 
 #define FRAME_OVERHEAD 5
@@ -15,6 +20,12 @@
 #define LABEL_CAP 1024
 #define LABEL_MARGIN 8
 #define MIN_LABEL_COLS 8
+#define ESC_TIMEOUT_MS 25
+#define CSI_MAX_BYTES 16
+#define PARAM_MAX 1000
+#define READ_TIMEOUT (-2)
+#define SYNC_BEGIN "\x1b[?2026h"
+#define SYNC_END "\x1b[?2026l"
 
 typedef enum {
   KEY_UP,
@@ -27,9 +38,90 @@ typedef enum {
   KEY_ENTER,
   KEY_CANCEL,
   KEY_OTHER,
-} key_t;
+} Key;
 
-static key_t read_key(void) {
+#ifndef _WIN32
+static int read_byte(int timeout_ms) {
+  if (timeout_ms >= 0) {
+    struct pollfd pfd = {.fd = STDIN_FILENO, .events = POLLIN};
+    int ready;
+    do {
+      ready = poll(&pfd, 1, timeout_ms);
+    } while (ready < 0 && errno == EINTR);
+    if (ready <= 0) {
+      return READ_TIMEOUT;
+    }
+  }
+  unsigned char byte;
+  ssize_t got;
+  do {
+    got = read(STDIN_FILENO, &byte, 1);
+  } while (got < 0 && errno == EINTR);
+  return got == 1 ? byte : EOF;
+}
+
+static Key key_from_final(int final, int param) {
+  switch (final) {
+    case 'A':
+      return KEY_UP;
+    case 'B':
+      return KEY_DOWN;
+    case 'H':
+      return KEY_HOME;
+    case 'F':
+      return KEY_END;
+    case '~':
+      switch (param) {
+        case 1:
+        case 7:
+          return KEY_HOME;
+        case 4:
+        case 8:
+          return KEY_END;
+        case 5:
+          return KEY_PAGE_UP;
+        case 6:
+          return KEY_PAGE_DOWN;
+        default:
+          return KEY_OTHER;
+      }
+    default:
+      return KEY_OTHER;
+  }
+}
+
+static Key read_escape(void) {
+  int ch = read_byte(ESC_TIMEOUT_MS);
+  if (ch == READ_TIMEOUT || ch == EOF) {
+    return KEY_CANCEL;
+  }
+  if (ch == 'O') {
+    return key_from_final(read_byte(ESC_TIMEOUT_MS), 0);
+  }
+  if (ch != '[') {
+    return KEY_OTHER;
+  }
+  int param = 0;
+  bool in_first_param = true;
+  for (int i = 0; i < CSI_MAX_BYTES; i++) {
+    ch = read_byte(ESC_TIMEOUT_MS);
+    if (ch >= '0' && ch <= '9') {
+      if (in_first_param && param < PARAM_MAX) {
+        param = param * 10 + (ch - '0');
+      }
+    } else if (ch >= 0x20 && ch <= 0x3F) {
+      in_first_param = false;
+    } else if (ch >= 0x40 && ch <= 0x7E) {
+      return key_from_final(ch, param);
+    } else {
+      return KEY_OTHER;
+    }
+  }
+  return KEY_OTHER;
+}
+#endif
+
+static Key read_key(void) {
 #ifdef _WIN32
   int ch = _getch();
   if (ch == 0 || ch == 0xE0) {
@@ -62,45 +154,12 @@ static key_t read_key(void) {
   }
   return KEY_OTHER;
 #else
-  int ch = getchar();
+  int ch = read_byte(-1);
   if (ch == EOF) {
     return KEY_CANCEL;
   }
   if (ch == 27) {
-    int ch2 = getchar();
-    if (ch2 == '[') {
-      int ch3 = getchar();
-      if (ch3 == 'A') {
-        return KEY_UP;
-      }
-      if (ch3 == 'B') {
-        return KEY_DOWN;
-      }
-      if (ch3 == 'H') {
-        return KEY_HOME;
-      }
-      if (ch3 == 'F') {
-        return KEY_END;
-      }
-      if (ch3 >= '1' && ch3 <= '8' && getchar() == '~') {
-        switch (ch3) {
-          case '5':
-            return KEY_PAGE_UP;
-          case '6':
-            return KEY_PAGE_DOWN;
-          case '1':
-          case '7':
-            return KEY_HOME;
-          case '4':
-          case '8':
-            return KEY_END;
-          default:
-            break;
-        }
-      }
-      return KEY_OTHER;
-    }
-    return KEY_CANCEL;
+    return read_escape();
   }
   if (ch == ' ') {
     return KEY_SPACE;
@@ -162,44 +221,51 @@ static void render(const char* title, const SelectItem* items, size_t count,
   size_t viewport = viewport_size(count);
   int scrolling = count > viewport;
   scroll_into_view(view, count, viewport);
+  strbuf_t frame = {0};
+  strbuf_appendf(&frame, SYNC_BEGIN);
   if (view->drawn > 0) {
-    fprintf(stderr, "\x1b[%zuA", view->drawn);
+    strbuf_appendf(&frame, "\x1b[%zuA", view->drawn);
   }
   size_t lines = 2;
   char head[LABEL_CAP];
   fit_cols(head, sizeof(head), title, terminal_cols(1));
-  fprintf(stderr, "\x1b[2K\r%s\n", head);
+  strbuf_appendf(&frame, "\r%s\x1b[K\n", head);
   fit_cols(head, sizeof(head),
            "(space: toggle, enter: confirm, arrows/pgup/pgdn: move, q: cancel)",
            terminal_cols(1));
-  fprintf(stderr, "\x1b[2K\r%s\n", head);
+  strbuf_appendf(&frame, "\r%s\x1b[K\n", head);
   if (scrolling) {
     if (view->top > 0) {
-      fprintf(stderr, "\x1b[2K\r  ... %zu more above\n", view->top);
+      strbuf_appendf(&frame, "\r  ... %zu more above\x1b[K\n", view->top);
     } else {
-      fprintf(stderr, "\x1b[2K\r\n");
+      strbuf_appendf(&frame, "\r\x1b[K\n");
     }
     lines++;
   }
   for (size_t i = view->top; i < view->top + viewport; i++) {
     char label[LABEL_CAP];
     fit_cols(label, sizeof(label), items[i].label, terminal_cols(LABEL_MARGIN));
-    fprintf(stderr, "\x1b[2K\r%s [%s] %s\n", i == view->cursor ? ">" : " ",
-            items[i].selected ? "x" : " ", label);
+    strbuf_appendf(&frame, "\r%s [%s] %s\x1b[K\n",
+                   i == view->cursor ? ">" : " ", items[i].selected ? "x" : " ",
+                   label);
     lines++;
   }
   if (scrolling) {
     size_t below = count - (view->top + viewport);
     if (below > 0) {
-      fprintf(stderr, "\x1b[2K\r  ... %zu more below\n", below);
+      strbuf_appendf(&frame, "\r  ... %zu more below\x1b[K\n", below);
     } else {
-      fprintf(stderr, "\x1b[2K\r\n");
+      strbuf_appendf(&frame, "\r\x1b[K\n");
     }
     lines++;
   }
-  fprintf(stderr, "\x1b[J");
+  strbuf_appendf(&frame, "\x1b[J" SYNC_END);
   view->drawn = lines;
+  if (frame.data) {
+    fwrite(frame.data, 1, frame.size, stderr);
+  }
   fflush(stderr);
+  strbuf_free(&frame);
 }
 
 static void fallback_multiselect(const char* title, SelectItem* items,
@@ -278,7 +344,7 @@ int interactive_multiselect(const char* title, SelectItem* items,
   ViewState view = {0, 0, 0};
   render(title, items, count, &view);
   for (;;) {
-    key_t key = read_key();
+    Key key = read_key();
     size_t page = viewport_size(count);
     if (key == KEY_UP) {
       view.cursor = view.cursor == 0 ? count - 1 : view.cursor - 1;
