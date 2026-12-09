@@ -37,6 +37,18 @@ run the same command again and it continues from the last processed message.
   counted as skipped and do not count toward the consecutive failure limit.
   Other locked threads under the same channel are then skipped without a request.
 
+### Direct messages
+
+Discord only lists DMs that are open in your sidebar, so a conversation you
+closed disappears from `users/@me/channels` even though its messages still
+exist. `channels --dm`, `--dm NAME` and `wizard` therefore also list your
+friends who have no open DM, marked `dm-closed` (or `(closed)` in the wizard).
+Nothing is requested for them until you pick one: the DM is then opened with
+the same call the official client makes when you message someone from their
+profile, which also puts it back in your sidebar. Each open is paced like any
+other request, so selecting many closed DMs takes a while. If your friends
+cannot be listed, a warning is printed and only the open DMs are shown.
+
 ### Output streams
 
 xcord follows the usual Unix split between results and diagnostics:

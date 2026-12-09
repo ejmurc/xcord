@@ -120,8 +120,9 @@ int cmd_channels(NetConn* conn, int argc, char** argv) {
   printf("channels in %s:\n",
          dm ? "your DMs" : (guild_name ? guild_name : "(unknown)"));
   for (size_t i = 0; i < channels.count; i++) {
-    printf("  %-20s  %-12s  %s\n", channels.items[i].id,
-           channel_type_name(channels.items[i].type),
+    bool closed = !channels.items[i].id;
+    printf("  %-20s  %-12s  %s\n", closed ? "-" : channels.items[i].id,
+           closed ? "dm-closed" : channel_type_name(channels.items[i].type),
            channels.items[i].name ? channels.items[i].name : "(unnamed)");
   }
   discord_channel_list_free(&channels);

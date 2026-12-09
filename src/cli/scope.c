@@ -108,7 +108,8 @@ static ScopeStatus match_in_channel_list(const DiscordChannelList* channels,
     return SCOPE_ERR_TRANSPORT;
   }
   for (size_t i = 0; i < channels->count; i++) {
-    candidates[i].id = channels->items[i].id;
+    candidates[i].id = channels->items[i].id ? channels->items[i].id
+                                             : channels->items[i].recipient_id;
     candidates[i].name = channels->items[i].name;
   }
   ScopeStatus result = match_candidates(candidates, channels->count, query,
@@ -184,6 +185,31 @@ ScopeStatus scope_resolve_channel(NetConn* conn, const char* token,
   return result;
 }
 
+static ScopeStatus open_closed_dm(NetConn* conn, const char* token,
+                                  const DiscordChannelList* channels,
+                                  char** out_id) {
+  for (size_t i = 0; i < channels->count; i++) {
+    const DiscordChannel* channel = &channels->items[i];
+    if (channel->id || !channel->recipient_id ||
+        strcmp(channel->recipient_id, *out_id) != 0) {
+      continue;
+    }
+    char* channel_id = NULL;
+    spinner_start("Opening DM");
+    DiscordStatus status =
+        discord_open_dm(conn, token, channel->recipient_id, &channel_id);
+    spinner_stop();
+    if (status != DISCORD_OK) {
+      ui_error("failed to open dm");
+      return SCOPE_ERR_TRANSPORT;
+    }
+    free(*out_id);
+    *out_id = channel_id;
+    return SCOPE_OK;
+  }
+  return SCOPE_OK;
+}
+
 ScopeStatus scope_resolve_dm(NetConn* conn, const char* token,
                              const char* query, char** out_id,
                              char** out_name) {
@@ -205,6 +231,15 @@ ScopeStatus scope_resolve_dm(NetConn* conn, const char* token,
   }
   ScopeStatus result =
       match_in_channel_list(&channels, query, "dms", out_id, out_name);
+  if (result == SCOPE_OK) {
+    result = open_closed_dm(conn, token, &channels, out_id);
+  }
+  if (result != SCOPE_OK) {
+    free(*out_id);
+    free(*out_name);
+    *out_id = NULL;
+    *out_name = NULL;
+  }
   discord_channel_list_free(&channels);
   return result;
 }

@@ -50,6 +50,7 @@ typedef struct {
   char* id;
   char* name;
   int type;
+  char* recipient_id;
 } DiscordChannel;
 
 typedef struct {
@@ -115,6 +116,8 @@ DiscordStatus discord_get_guild_channels(NetConn* conn, const char* token,
                                          DiscordChannelList* out_list);
 DiscordStatus discord_get_dm_channels(NetConn* conn, const char* token,
                                       DiscordChannelList* out_list);
+DiscordStatus discord_open_dm(NetConn* conn, const char* token,
+                              const char* user_id, char** out_channel_id);
 
 DiscordStatus discord_search_guild_messages(NetConn* conn, const char* token,
                                             const char* guild_id,

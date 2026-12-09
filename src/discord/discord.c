@@ -8,6 +8,7 @@
 
 #include "common/base64.h"
 #include "common/interrupt.h"
+#include "common/log.h"
 #include "common/strbuf.h"
 #include "common/strutil.h"
 #include "net/err.h"
@@ -20,6 +21,8 @@
 #define ERROR_CODE_ANTI_ABUSE 10008
 #define ERROR_CODE_CLOUDFLARE 40333
 #define ERROR_CODE_THREAD_ARCHIVED 50083
+#define CHANNEL_TYPE_DM 1
+#define RELATIONSHIP_FRIEND 1
 
 static const char* host = "discord.com";
 static const char* user_agent =
@@ -809,6 +812,49 @@ static char* dm_label(yyjson_val* channel) {
   return label.data;
 }
 
+static bool has_dm_with(yyjson_val* channels, const char* user_id) {
+  size_t idx, max;
+  yyjson_val* channel;
+  yyjson_arr_foreach(channels, idx, max, channel) {
+    if (yyjson_get_int(yyjson_obj_get(channel, "type")) != CHANNEL_TYPE_DM) {
+      continue;
+    }
+    yyjson_val* first =
+        yyjson_arr_get_first(yyjson_obj_get(channel, "recipients"));
+    const char* id = yyjson_get_str(yyjson_obj_get(first, "id"));
+    if (id && strcmp(id, user_id) == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+static const char* closed_friend_id(yyjson_val* channels,
+                                    yyjson_val* relationship) {
+  if (yyjson_get_int(yyjson_obj_get(relationship, "type")) !=
+      RELATIONSHIP_FRIEND) {
+    return NULL;
+  }
+  const char* id = yyjson_get_str(yyjson_obj_get(relationship, "id"));
+  if (!id || has_dm_with(channels, id)) {
+    return NULL;
+  }
+  return id;
+}
+
+static size_t count_closed_friends(yyjson_val* channels,
+                                   yyjson_val* relationships) {
+  size_t total = 0;
+  size_t idx, max;
+  yyjson_val* relationship;
+  yyjson_arr_foreach(relationships, idx, max, relationship) {
+    if (closed_friend_id(channels, relationship)) {
+      total++;
+    }
+  }
+  return total;
+}
+
 DiscordStatus discord_get_dm_channels(NetConn* conn, const char* token,
                                       DiscordChannelList* out_list) {
   if (!conn || !token || !out_list) {
@@ -826,13 +872,31 @@ DiscordStatus discord_get_dm_channels(NetConn* conn, const char* token,
     resp_free(&resp);
     return DISCORD_ERR_JSON;
   }
+  discord_resp_t friends;
+  DiscordStatus friends_status = discord_request(
+      conn, token, "GET", "/api/v10/users/@me/relationships", NULL, &friends);
+  if (friends_status == DISCORD_ERR_INTERRUPTED) {
+    resp_free(&friends);
+    resp_free(&resp);
+    return friends_status;
+  }
+  yyjson_val* relationships = NULL;
+  if (friends_status == DISCORD_OK && friends.root &&
+      yyjson_is_arr(friends.root)) {
+    relationships = friends.root;
+  } else {
+    log_write(LOG_WARN, "could not list friends, closed DMs are omitted");
+  }
   size_t count = yyjson_arr_size(resp.root);
-  if (count == 0) {
+  size_t total = count + count_closed_friends(resp.root, relationships);
+  if (total == 0) {
+    resp_free(&friends);
     resp_free(&resp);
     return DISCORD_OK;
   }
-  out_list->items = calloc(count, sizeof(DiscordChannel));
+  out_list->items = calloc(total, sizeof(DiscordChannel));
   if (!out_list->items) {
+    resp_free(&friends);
     resp_free(&resp);
     return DISCORD_ERR_JSON;
   }
@@ -844,9 +908,65 @@ DiscordStatus discord_get_dm_channels(NetConn* conn, const char* token,
     out_list->items[idx].type =
         (int)yyjson_get_int(yyjson_obj_get(item, "type"));
   }
-  out_list->count = count;
+  size_t next = count;
+  yyjson_val* relationship;
+  yyjson_arr_foreach(relationships, idx, max, relationship) {
+    const char* user_id = closed_friend_id(resp.root, relationship);
+    if (!user_id) {
+      continue;
+    }
+    DiscordChannel* out = &out_list->items[next++];
+    out->recipient_id = dup_str(user_id);
+    out->name = json_dup_str(yyjson_obj_get(relationship, "user"), "username");
+    out->type = CHANNEL_TYPE_DM;
+  }
+  out_list->count = next;
+  resp_free(&friends);
   resp_free(&resp);
   return DISCORD_OK;
+}
+
+static char* open_dm_body(const char* user_id) {
+  yyjson_mut_doc* doc = yyjson_mut_doc_new(NULL);
+  if (!doc) {
+    return NULL;
+  }
+  yyjson_mut_val* root = yyjson_mut_obj(doc);
+  yyjson_mut_doc_set_root(doc, root);
+  yyjson_mut_val* recipients = yyjson_mut_arr(doc);
+  yyjson_mut_arr_add_str(doc, recipients, user_id);
+  yyjson_mut_obj_add_val(doc, root, "recipients", recipients);
+  char* out = yyjson_mut_write(doc, 0, NULL);
+  yyjson_mut_doc_free(doc);
+  return out;
+}
+
+DiscordStatus discord_open_dm(NetConn* conn, const char* token,
+                              const char* user_id, char** out_channel_id) {
+  if (!conn || !token || !user_id || !out_channel_id) {
+    return DISCORD_ERR_HTTP;
+  }
+  *out_channel_id = NULL;
+  char* body = open_dm_body(user_id);
+  if (!body) {
+    return DISCORD_ERR_JSON;
+  }
+  discord_resp_t resp;
+  DiscordStatus status = discord_request(
+      conn, token, "POST", "/api/v10/users/@me/channels", body, &resp);
+  free(body);
+  if (status != DISCORD_OK) {
+    resp_free(&resp);
+    return status;
+  }
+  if (!resp.root || !yyjson_is_obj(resp.root) ||
+      yyjson_get_int(yyjson_obj_get(resp.root, "type")) != CHANNEL_TYPE_DM) {
+    resp_free(&resp);
+    return DISCORD_ERR_JSON;
+  }
+  *out_channel_id = json_dup_str(resp.root, "id");
+  resp_free(&resp);
+  return *out_channel_id ? DISCORD_OK : DISCORD_ERR_JSON;
 }
 
 static DiscordStatus search_messages(NetConn* conn, const char* token,
@@ -1015,6 +1135,7 @@ void discord_channel_list_free(DiscordChannelList* list) {
   for (size_t idx = 0; idx < list->count; idx++) {
     free(list->items[idx].id);
     free(list->items[idx].name);
+    free(list->items[idx].recipient_id);
   }
   free(list->items);
   list->items = NULL;

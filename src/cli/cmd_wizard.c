@@ -194,17 +194,46 @@ static SelectResult select_dm_targets(NetConn* conn, const char* token,
     return SELECT_ERROR;
   }
   for (size_t i = 0; i < dms.count; i++) {
-    items[i].label = dup_str(safe_label(dms.items[i].name, dms.items[i].id));
+    const char* name = safe_label(dms.items[i].name, dms.items[i].id);
+    if (dms.items[i].id) {
+      items[i].label = dup_str(name);
+      continue;
+    }
+    char label[256];
+    snprintf(label, sizeof(label), "%s (closed)", name);
+    items[i].label = dup_str(label);
   }
   SelectResult result = SELECT_OK;
   if (interactive_multiselect("Select DM conversation(s) to include (none to "
                               "skip):",
                               items, dms.count) == 0) {
     for (size_t i = 0; i < dms.count && result == SELECT_OK; i++) {
-      if (items[i].selected && !job_add_target(job, NULL, NULL, dms.items[i].id,
-                                               dms.items[i].name, true)) {
+      if (!items[i].selected) {
+        continue;
+      }
+      char* opened = NULL;
+      const char* channel_id = dms.items[i].id;
+      if (!channel_id) {
+        spinner_start("Opening DM");
+        DiscordStatus open_status =
+            discord_open_dm(conn, token, dms.items[i].recipient_id, &opened);
+        spinner_stop();
+        if (open_status == DISCORD_ERR_INTERRUPTED) {
+          result = SELECT_CANCELLED;
+          break;
+        }
+        if (open_status != DISCORD_OK) {
+          ui_status(UI_TONE_WARN, "could not open DM with %s, skipping it",
+                    safe_label(dms.items[i].name, dms.items[i].recipient_id));
+          continue;
+        }
+        channel_id = opened;
+      }
+      if (!job_add_target(job, NULL, NULL, channel_id, dms.items[i].name,
+                          true)) {
         result = SELECT_ERROR;
       }
+      free(opened);
     }
   }
   free_items(items, dms.count);
