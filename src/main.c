@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "cli/cli.h"
+#include "cli/ui.h"
 #include "common/interrupt.h"
 #include "common/timeutil.h"
 #include "discord/discord.h"
@@ -49,7 +50,7 @@ static NetConn* connect_with_retries(void) {
     if (conn) {
       return conn;
     }
-    fprintf(stderr, "failed to connect: %s\n", net_strerror(net_errno));
+    ui_error("failed to connect: %s", net_strerror(net_errno));
     if (attempt + 1 == CONNECT_ATTEMPTS || interrupt_requested() ||
         net_errno == NET_EVERIFY) {
       break;
@@ -61,12 +62,11 @@ static NetConn* connect_with_retries(void) {
 
 int main(int argc, char** argv) {
   if (sodium_init() < 0) {
-    fprintf(stderr, "failed to initialize libsodium\n");
+    ui_error("failed to initialize libsodium");
     return 1;
   }
   if (net_init() != 0) {
-    fprintf(stderr, "failed to initialize networking: %s\n",
-            net_strerror(net_errno));
+    ui_error("failed to initialize networking: %s", net_strerror(net_errno));
     return 1;
   }
   interrupt_install();
@@ -99,7 +99,8 @@ int main(int argc, char** argv) {
     }
   }
   if (!matched) {
-    fprintf(stderr, "unknown command: %s\ncommands:\n", command_name);
+    ui_error("unknown command: %s", command_name);
+    fprintf(stderr, "commands:\n");
     for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
       fprintf(stderr, "  %s\n", commands[i].name);
     }

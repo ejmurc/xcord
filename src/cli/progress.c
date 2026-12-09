@@ -293,7 +293,7 @@ static void render(Progress* p) {
 
 void progress_init(Progress* p, const char* verb, const char* handled_label) {
   memset(p, 0, sizeof(*p));
-  p->live = stderr_is_tty();
+  p->live = stderr_supports_ansi();
   p->color = p->live && ui_color();
   p->max_lines = configured_lines();
   p->verb = verb;

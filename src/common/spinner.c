@@ -102,7 +102,7 @@ static void thread_stop(void) {
 #endif
 
 void spinner_start(const char* message) {
-  if (g_active || !stderr_is_tty()) {
+  if (g_active || !stderr_supports_ansi()) {
     return;
   }
   snprintf(g_message, sizeof(g_message), "%s", message ? message : "");

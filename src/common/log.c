@@ -23,5 +23,15 @@ void log_write(LogLevel level, const char* fmt, ...) {
     g_sink(level, message, g_context);
     return;
   }
-  fprintf(stderr, "%s\n", message);
+  switch (level) {
+    case LOG_WARN:
+      fprintf(stderr, "%s: warning: %s\n", LOG_PROGRAM_NAME, message);
+      break;
+    case LOG_ERROR:
+      fprintf(stderr, "%s: error: %s\n", LOG_PROGRAM_NAME, message);
+      break;
+    default:
+      fprintf(stderr, "%s\n", message);
+      break;
+  }
 }

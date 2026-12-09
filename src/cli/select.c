@@ -267,7 +267,7 @@ int interactive_multiselect(const char* title, SelectItem* items,
   if (count == 0) {
     return 0;
   }
-  if (!stdin_is_tty() || !stderr_is_tty()) {
+  if (!stdin_is_tty() || !stderr_supports_ansi()) {
     fallback_multiselect(title, items, count);
     return 0;
   }

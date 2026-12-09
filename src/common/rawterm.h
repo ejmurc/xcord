@@ -10,5 +10,7 @@ void rawterm_flush_input(void);
 bool stdin_is_tty(void);
 bool stdout_is_tty(void);
 bool stderr_is_tty(void);
+/* stderr is a terminal that understands ANSI (i.e. not TERM=dumb). */
+bool stderr_supports_ansi(void);
 
 #endif

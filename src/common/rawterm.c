@@ -1,6 +1,8 @@
 #include "rawterm.h"
 
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #if defined(_WIN32)
 #include <io.h>
 #include <windows.h>
@@ -127,4 +129,12 @@ bool stderr_is_tty(void) {
 #else
   return isatty(fileno(stderr)) != 0;
 #endif
+}
+
+bool stderr_supports_ansi(void) {
+  if (!stderr_is_tty()) {
+    return false;
+  }
+  const char* term = getenv("TERM");
+  return !(term && strcmp(term, "dumb") == 0);
 }

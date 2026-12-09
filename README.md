@@ -45,6 +45,8 @@ xcord follows the usual Unix split between results and diagnostics:
   and `--help` text, so it is always safe to pipe.
 - **stderr** carries everything else: status messages, progress, warnings,
   errors, usage errors and interactive prompts (passphrase, selection menus).
+  Errors and warnings are prefixed with the program name, as in
+  `xcord: error: not logged in, run `xcord login``.
 
 ```bash
 xcord guilds | grep -i games        # prompts and status stay on the terminal
@@ -86,6 +88,8 @@ Environment variables:
 - `XCORD_LOG_LINES`: number of recent messages shown under the progress bar,
   default 8, `0` hides them.
 - `NO_COLOR`: disable colored output.
+- `TERM=dumb`: disable colors, the live progress view, the spinner and the
+  selection menu; plain lines are written instead.
 
 ## Development
 

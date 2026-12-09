@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "common/log.h"
 #include "common/rawterm.h"
 #include "common/strutil.h"
 
@@ -20,7 +21,7 @@ static bool color_allowed(void) {
 bool ui_color(void) {
   static int cached = -1;
   if (cached < 0) {
-    cached = stderr_is_tty() && color_allowed();
+    cached = stderr_supports_ansi() && color_allowed();
   }
   return cached != 0;
 }
@@ -106,8 +107,8 @@ void ui_error(const char* fmt, ...) {
   format_clean(text, sizeof(text), fmt, args);
   va_end(args);
   bool color = ui_color();
-  fprintf(stderr, "%serror:%s %s\n", color ? ui_style(UI_TONE_ERROR) : "",
-          color ? UI_RESET : "", text);
+  fprintf(stderr, "%s: %serror:%s %s\n", LOG_PROGRAM_NAME,
+          color ? ui_style(UI_TONE_ERROR) : "", color ? UI_RESET : "", text);
 }
 
 void ui_format_count(long value, char* buf, size_t cap) {

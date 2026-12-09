@@ -1,6 +1,9 @@
 #ifndef XCORD_COMMON_LOG_H_
 #define XCORD_COMMON_LOG_H_
 
+/* Prefix for errors and warnings, as in `xcord: error: ...`. */
+#define LOG_PROGRAM_NAME "xcord"
+
 typedef enum {
   LOG_INFO,
   LOG_OK,
