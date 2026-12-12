@@ -1,5 +1,8 @@
 #include "filters.h"
 
+#include <ctype.h>
+#include <errno.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,37 +17,127 @@ static const char* const kHasValues[] = {"image", "sound",   "video",
                                          "file",  "sticker", "embed",
                                          "link",  "poll",    "snapshot"};
 
+#define MS_PER_SECOND 1000LL
+#define MS_PER_MINUTE (60LL * MS_PER_SECOND)
+#define MS_PER_HOUR (60LL * MS_PER_MINUTE)
+#define MS_PER_DAY (24LL * MS_PER_HOUR)
+// Anything longer than this (about 31,700 years) is a typo, not an age.
+#define MAX_DURATION_MS 1e15
+
+static const struct {
+  const char* name;
+  long long unit_ms;
+} kDurationUnits[] = {
+    {"s", MS_PER_SECOND},        {"sec", MS_PER_SECOND},
+    {"secs", MS_PER_SECOND},     {"second", MS_PER_SECOND},
+    {"seconds", MS_PER_SECOND},  {"m", MS_PER_MINUTE},
+    {"min", MS_PER_MINUTE},      {"mins", MS_PER_MINUTE},
+    {"minute", MS_PER_MINUTE},   {"minutes", MS_PER_MINUTE},
+    {"h", MS_PER_HOUR},          {"hr", MS_PER_HOUR},
+    {"hrs", MS_PER_HOUR},        {"hour", MS_PER_HOUR},
+    {"hours", MS_PER_HOUR},      {"d", MS_PER_DAY},
+    {"day", MS_PER_DAY},         {"days", MS_PER_DAY},
+    {"w", 7 * MS_PER_DAY},       {"wk", 7 * MS_PER_DAY},
+    {"wks", 7 * MS_PER_DAY},     {"week", 7 * MS_PER_DAY},
+    {"weeks", 7 * MS_PER_DAY},   {"mo", 30 * MS_PER_DAY},
+    {"month", 30 * MS_PER_DAY},  {"months", 30 * MS_PER_DAY},
+    {"y", 365 * MS_PER_DAY},     {"yr", 365 * MS_PER_DAY},
+    {"yrs", 365 * MS_PER_DAY},   {"year", 365 * MS_PER_DAY},
+    {"years", 365 * MS_PER_DAY},
+};
+
+static bool word_is(const char* word, size_t len, const char* name) {
+  if (strlen(name) != len) {
+    return false;
+  }
+  for (size_t i = 0; i < len; i++) {
+    if (tolower((unsigned char)word[i]) != name[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+static bool scale_duration(double value, long long unit_ms, long long* out_ms) {
+  double total = value * (double)unit_ms;
+  if (!isfinite(total) || total < 0 || total > MAX_DURATION_MS) {
+    return false;
+  }
+  *out_ms = (long long)total;
+  return true;
+}
+
+static const char* skip_space(const char* s) {
+  while (isspace((unsigned char)*s)) {
+    s++;
+  }
+  return s;
+}
+
 bool filters_parse_duration_ms(const char* s, long long* out_ms) {
-  if (!s || !*s) {
+  if (!s) {
+    return false;
+  }
+  s = skip_space(s);
+  char* end = NULL;
+  double value = strtod(s, &end);
+  if (end == s || !isfinite(value) || value < 0) {
+    return false;
+  }
+  const char* word = skip_space(end);
+  const char* word_end = word;
+  while (isalpha((unsigned char)*word_end)) {
+    word_end++;
+  }
+  size_t word_len = (size_t)(word_end - word);
+  if (word_len == 0 || *skip_space(word_end) != '\0') {
+    return false;
+  }
+  for (size_t i = 0; i < sizeof(kDurationUnits) / sizeof(kDurationUnits[0]);
+       i++) {
+    if (word_is(word, word_len, kDurationUnits[i].name)) {
+      return scale_duration(value, kDurationUnits[i].unit_ms, out_ms);
+    }
+  }
+  return false;
+}
+
+bool filters_parse_age_ms(const char* s, long long* out_ms) {
+  if (filters_parse_duration_ms(s, out_ms)) {
+    return true;
+  }
+  if (!s) {
+    return false;
+  }
+  s = skip_space(s);
+  char* end = NULL;
+  double days = strtod(s, &end);
+  if (end == s || !isfinite(days) || days < 0 || *skip_space(end) != '\0') {
+    return false;
+  }
+  return scale_duration(days, MS_PER_DAY, out_ms);
+}
+
+bool filters_snowflake_date(const char* id, char* buf, size_t cap) {
+  if (!id || !*id) {
     return false;
   }
   char* end = NULL;
-  double value = strtod(s, &end);
-  if (end == s || value < 0) {
+  errno = 0;
+  unsigned long long snowflake = strtoull(id, &end, 10);
+  if (*end != '\0' || errno == ERANGE) {
     return false;
   }
-  long long unit_ms;
-  switch (*end) {
-    case 's':
-      unit_ms = 1000;
-      break;
-    case 'm':
-      unit_ms = 60LL * 1000;
-      break;
-    case 'h':
-      unit_ms = 3600LL * 1000;
-      break;
-    case 'd':
-      unit_ms = 86400LL * 1000;
-      break;
-    case 'w':
-      unit_ms = 7LL * 86400 * 1000;
-      break;
-    default:
-      return false;
-  }
-  *out_ms = (long long)(value * (double)unit_ms);
-  return true;
+  time_t seconds =
+      (time_t)(((snowflake >> 22) + (unsigned long long)DISCORD_EPOCH_MS) /
+               1000);
+  struct tm tm_buf;
+#if defined(_WIN32)
+  localtime_s(&tm_buf, &seconds);
+#else
+  localtime_r(&seconds, &tm_buf);
+#endif
+  return strftime(buf, cap, "%Y-%m-%d", &tm_buf) > 0;
 }
 
 char* filters_snowflake_ago(long long ms_ago) {

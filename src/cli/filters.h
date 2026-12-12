@@ -14,8 +14,15 @@ typedef struct {
   size_t has_count;
 } BuiltFilters;
 
+// Parses a length of time such as "30d", "12 hours", "6 months" or "1 year".
+// A number and a unit are both required; anything after the unit is an error.
+// A month is 30 days and a year is 365 days.
 bool filters_parse_duration_ms(const char* s, long long* out_ms);
+// Like filters_parse_duration_ms, but a bare number counts as days ("90").
+bool filters_parse_age_ms(const char* s, long long* out_ms);
 char* filters_snowflake_ago(long long ms_ago);
+// Writes the local calendar date (YYYY-MM-DD) a snowflake was created on.
+bool filters_snowflake_date(const char* id, char* buf, size_t cap);
 bool filters_validate_authors(const char* csv);
 bool filters_validate_has(const char* csv);
 bool filters_build(const char* content, const char* authors_csv,

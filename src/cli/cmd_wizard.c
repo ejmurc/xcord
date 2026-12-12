@@ -241,20 +241,45 @@ static SelectResult select_dm_targets(NetConn* conn, const char* token,
   return result;
 }
 
-static bool set_age_limit(Job* job) {
-  char* days_str =
-      read_line("Only messages older than how many days? (blank = no limit): ");
-  bool ok = true;
-  if (days_str && days_str[0] != '\0') {
-    long days = strtol(days_str, NULL, 10);
-    if (days > 0) {
-      char* id = filters_snowflake_ago(days * 86400LL * 1000LL);
-      ok = id && job_set_string(&job->max_id, id);
-      free(id);
-    }
+static bool is_blank(const char* s) {
+  while (*s == ' ' || *s == '\t') {
+    s++;
   }
-  free(days_str);
-  return ok;
+  return *s == '\0';
+}
+
+// Asks how old a message must be to be deleted, until the answer is either
+// blank (no limit) or something the duration parser understands. A bare
+// number means days.
+static bool set_age_limit(Job* job) {
+  for (;;) {
+    char* answer = read_line(
+        "Only messages older than how long? e.g. 90, 30d, 6 months, 1 year "
+        "(blank = no limit): ");
+    if (!answer || is_blank(answer)) {
+      free(answer);
+      return true;
+    }
+    long long age_ms;
+    bool valid = filters_parse_age_ms(answer, &age_ms);
+    if (!valid) {
+      ui_error(
+          "could not read \"%s\" as a length of time (try 90, 30d, "
+          "6 months or 1 year)",
+          answer);
+    }
+    free(answer);
+    if (!valid) {
+      continue;
+    }
+    if (age_ms == 0) {
+      return true;
+    }
+    char* id = filters_snowflake_ago(age_ms);
+    bool ok = id && job_set_string(&job->max_id, id);
+    free(id);
+    return ok;
+  }
 }
 
 static Job* try_resume(const char* state_path) {
@@ -364,10 +389,19 @@ int cmd_wizard(NetConn* conn, int argc, char** argv) {
     }
     char total_text[32];
     ui_format_count(total, total_text, sizeof(total_text));
-    ui_status(UI_TONE_WARN,
-              "about %s messages will be permanently deleted, this cannot be "
-              "undone",
-              total_text);
+    char cutoff[16];
+    if (job->max_id &&
+        filters_snowflake_date(job->max_id, cutoff, sizeof(cutoff))) {
+      ui_status(UI_TONE_WARN,
+                "about %s messages sent before %s will be permanently "
+                "deleted, this cannot be undone",
+                total_text, cutoff);
+    } else {
+      ui_status(UI_TONE_WARN,
+                "about %s messages, from any date, will be permanently "
+                "deleted, this cannot be undone",
+                total_text);
+    }
     char* confirmation = read_line("Type DELETE to confirm: ");
     bool confirmed = confirmation && strcmp(confirmation, "DELETE") == 0;
     free(confirmation);
