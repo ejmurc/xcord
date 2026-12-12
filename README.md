@@ -77,9 +77,10 @@ minute.
 
 ### Safety
 
-- `wizard` only ever matches messages you authored. `purge` matches anyone's
-  messages unless narrowed with `--me` or `--author`, and only previews without
-  `--confirm`.
+- `wizard` only ever matches messages you authored. `purge` does too by
+  default; deleting other people's messages (which needs Manage Messages in a
+  server) requires `--all-authors` or an explicit `--author`. `purge` only
+  previews without `--confirm`.
 - Deletion is permanent. The wizard asks for explicit confirmation first.
 - Pacing is intentionally slow to stay under rate limits. Press Ctrl+C to pause
   at any time; run the same command again to resume.

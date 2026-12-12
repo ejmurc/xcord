@@ -41,6 +41,11 @@ static struct cag_option options[] = {
      .access_letters = NULL,
      .access_name = "me",
      .description = "Only messages from you (shortcut for --author=<your id>)"},
+    {.identifier = 'A',
+     .access_letters = NULL,
+     .access_name = "all-authors",
+     .description = "Include other people's messages (default: only yours; "
+                    "deleting theirs needs Manage Messages in a server)"},
     {.identifier = 'H',
      .access_letters = NULL,
      .access_name = "has",
@@ -91,6 +96,7 @@ int cmd_purge(NetConn* conn, int argc, char** argv) {
   memset(&args, 0, sizeof(args));
   args.limit = 25;
   bool confirm = false;
+  bool all_authors = false;
   cag_option_context context;
   cag_option_init(&context, options, CAG_ARRAY_SIZE(options), argc, argv);
   while (cag_option_fetch(&context)) {
@@ -112,6 +118,9 @@ int cmd_purge(NetConn* conn, int argc, char** argv) {
         break;
       case 'm':
         args.me = true;
+        break;
+      case 'A':
+        all_authors = true;
         break;
       case 'H':
         args.has = cag_option_get_value(&context);
@@ -145,8 +154,8 @@ int cmd_purge(NetConn* conn, int argc, char** argv) {
             "Search and delete messages matching filters. Without --confirm, "
             "only previews.\n");
         printf(
-            "Matches messages from anyone by default; use --me or --author to "
-            "narrow by sender.\n");
+            "Only your own messages are matched by default. Use --all-authors "
+            "to include other people's, or --author to pick specific users.\n");
         printf(
             "Progress is saved after every message. If the run stops for any "
             "reason, re-run the same command to resume where it left off.\n");
@@ -164,6 +173,14 @@ int cmd_purge(NetConn* conn, int argc, char** argv) {
                             cag_option_get_index(&context))) {
     return 1;
   }
+  if (all_authors && (args.me || args.author)) {
+    ui_error("--all-authors cannot be combined with --me or --author");
+    return 1;
+  }
+  bool own_by_default = !all_authors && !args.me && !args.author;
+  if (own_by_default) {
+    args.me = true;
+  }
   char* token = cli_load_token();
   if (!token) {
     return 1;
@@ -173,6 +190,11 @@ int cmd_purge(NetConn* conn, int argc, char** argv) {
     sodium_memzero(token, strlen(token));
     free(token);
     return 1;
+  }
+  if (own_by_default) {
+    ui_hint(
+        "matching your own messages only; pass --all-authors to include "
+        "other people's");
   }
   int exit_code;
   if (!confirm) {
