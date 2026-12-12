@@ -1,5 +1,6 @@
 #include "jobargs.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -119,6 +120,36 @@ static bool apply_filters(Job* job, NetConn* conn, const char* token,
     }
   }
   return job_set_string(&job->content, a->content);
+}
+
+bool jobargs_parse_limit(const char* value, long* out) {
+  if (!value || !*value) {
+    ui_error("--limit needs a number (0 for unlimited)");
+    return false;
+  }
+  char* end = NULL;
+  errno = 0;
+  long parsed = strtol(value, &end, 10);
+  if (end == value || *end != '\0' || errno == ERANGE || parsed < 0) {
+    ui_error("invalid --limit: %s (expected a whole number, 0 for unlimited)",
+             value);
+    return false;
+  }
+  *out = parsed;
+  return true;
+}
+
+bool jobargs_reject_extra(const char* command, int argc, char** argv,
+                          int first_extra) {
+  if (first_extra >= argc) {
+    return true;
+  }
+  ui_error("unexpected argument: %s", argv[first_extra]);
+  ui_hint(
+      "quote values that contain spaces, e.g. --guild \"My Server\"; see "
+      "`xcord %s --help`",
+      command);
+  return false;
 }
 
 Job* jobargs_prepare(NetConn* conn, const char* token, JobKind kind,

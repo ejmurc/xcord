@@ -94,7 +94,6 @@ int cmd_purge(NetConn* conn, int argc, char** argv) {
   cag_option_context context;
   cag_option_init(&context, options, CAG_ARRAY_SIZE(options), argc, argv);
   while (cag_option_fetch(&context)) {
-    const char* value;
     switch (cag_option_get_identifier(&context)) {
       case 'g':
         args.guild = cag_option_get_value(&context);
@@ -124,8 +123,9 @@ int cmd_purge(NetConn* conn, int argc, char** argv) {
         args.newer_than = cag_option_get_value(&context);
         break;
       case 'l':
-        value = cag_option_get_value(&context);
-        args.limit = value ? strtol(value, NULL, 10) : 0;
+        if (!jobargs_parse_limit(cag_option_get_value(&context), &args.limit)) {
+          return 1;
+        }
         break;
       case 'y':
         confirm = true;
@@ -159,6 +159,10 @@ int cmd_purge(NetConn* conn, int argc, char** argv) {
         cag_option_print_error(&context, stderr);
         return 1;
     }
+  }
+  if (!jobargs_reject_extra("purge", argc, argv,
+                            cag_option_get_index(&context))) {
+    return 1;
   }
   char* token = cli_load_token();
   if (!token) {
